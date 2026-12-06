@@ -1179,7 +1179,7 @@ const context = await client.context({ tokens: 1200, search_query: "communicatio
 
 ### Dashboard and Capability Checks
 
-HiveMem has no dashboard of its own. `GET /dashboard` returns a placeholder page; `POST /dashboard/login` and the `/dashboard/api/*` routes stay as compatibility paths for existing callers. In the suite, [HiveXUI](https://github.com/ChefTaco/HiveXUI) is the UI and calls the `/v1` API ([docs/CONSOLE_API.md](docs/CONSOLE_API.md)).
+HiveMem has no dashboard of its own. `GET /dashboard` returns a placeholder page; `POST /dashboard/login` and the `/dashboard/api/*` routes stay as compatibility paths for existing callers. In the suite, [HiveXUI](https://github.com/HiveMagnus/HiveXUI) is the UI and calls the `/v1` API ([docs/CONSOLE_API.md](docs/CONSOLE_API.md)).
 
 ### Operation capability matrix
 

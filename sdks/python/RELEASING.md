@@ -5,7 +5,7 @@ PyPI and has no publish workflow. A release is a git tag on this repository, whi
 with pip:
 
 ```bash
-pip install "hivemem-sdk @ git+https://github.com/ChefTaco/HiveMem@python-sdk-vX.Y.Z#subdirectory=sdks/python"
+pip install "hivemem-sdk @ git+https://github.com/HiveMagnus/HiveMem@python-sdk-vX.Y.Z#subdirectory=sdks/python"
 ```
 
 Tags `python-sdk-vX.Y.Z` are separate from the server image tags (`vX.Y.Z`) and the TypeScript

@@ -11,7 +11,7 @@ This directory is the server. Clients use the REST API directly or the
 
 > **How it is released.** Since 1.3, HiveMem ships only as the container image
 > `ghcr.io/cheftaco/hivemem`, normally installed with the rest of the suite by `hive.sh`, the
-> [Hive suite controller](https://github.com/ChefTaco/hive#install-the-suite). It is not
+> [Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite). It is not
 > published on npm: `npm install` and `npx` for `@hivemagnus/hivemem-server`, this package's
 > name, resolve to 1.2.2, the legacy line from the Hive repository. The
 > [repository README](../README.md#install) has a `docker run` example for running the image
@@ -281,7 +281,7 @@ import { createHiveMemServer, InMemoryHiveMemStore, signToken } from "@hivemagnu
 
 - [REST API reference](../HIVEMEM_API.md)
 - [Architecture](../APP_ARCHITECTURE.md)
-- [Source and issues](https://github.com/ChefTaco/HiveMem)
+- [Source and issues](https://github.com/HiveMagnus/HiveMem)
 
 ## Development
 
@@ -304,12 +304,12 @@ Apache-2.0
 ## Managed upgrades
 
 A Hive suite installation upgrades HiveMem with the suite controller (`./hive.sh upgrade`; see
-the [Hive README](https://github.com/ChefTaco/hive#upgrading)). The rest of this section is for
+the [Hive README](https://github.com/HiveMagnus/Hive#upgrading)). The rest of this section is for
 installations enrolled with the retired npm `hive` launcher: use `hive upgrade --dry-run`, then
 `hive upgrade` for the enrolled release bundle. This server's
 `upgrade` and `rollback` commands delegate to the same owner-run launcher. `migrate --plan --json`
 is read-only; migration requires a verified backup. Set `HIVE_AUTO_MIGRATE=true` explicitly for
 startup migrations outside a managed install. Slow or one-way automatic migrations are refused.
 `check --json` reports configuration without initializing state. No upgrade rotates signing keys
-or reseeds existing accounts. See [UPGRADING.md](https://github.com/ChefTaco/hive/blob/v1.2.2/UPGRADING.md)
+or reseeds existing accounts. See [UPGRADING.md](https://github.com/HiveMagnus/Hive/blob/v1.2.2/UPGRADING.md)
 for adoption, compatibility, recovery, update notices and container controls.

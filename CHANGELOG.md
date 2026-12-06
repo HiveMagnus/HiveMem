@@ -254,7 +254,7 @@ existing agent to a named operator. `GET /v1/capabilities` reports
 The Python SDK now has a release version: `pyproject.toml` and `hivemem_sdk.__version__` say
 1.4.0 (it said 1.0.0, which was never released). It is not on PyPI. Releases are git tags
 `python-sdk-vX.Y.Z`, installed with
-`pip install "hivemem-sdk @ git+https://github.com/ChefTaco/HiveMem@python-sdk-v1.4.0#subdirectory=sdks/python"`;
+`pip install "hivemem-sdk @ git+https://github.com/HiveMagnus/HiveMem@python-sdk-v1.4.0#subdirectory=sdks/python"`;
 `sdks/python/RELEASING.md` describes the steps. The minor version names the TypeScript SDK
 release whose surface it covers (1.4 ⇔ `@hivemagnus/hivemem-sdk` 1.4.x).
 

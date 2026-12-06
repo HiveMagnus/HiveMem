@@ -1,6 +1,6 @@
 [Unit]
 Description=HiveMem TypeScript Compatibility API
-Documentation=https://github.com/ChefTaco/HiveMem
+Documentation=https://github.com/HiveMagnus/HiveMem
 After=network-online.target qdrant.service
 Wants=network-online.target
 

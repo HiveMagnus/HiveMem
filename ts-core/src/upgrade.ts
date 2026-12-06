@@ -56,7 +56,7 @@ export function memoryRelease(packageRoot = memoryPackageRoot): Release {
     wireCompatibility: { memory: '^1.0.0' },
     dataCompatibility: { memory: MEMORY_DATA_COMPATIBILITY },
     summary: 'HiveMem storage format',
-    notesUrl: 'https://github.com/ChefTaco/HiveMem/releases',
+    notesUrl: 'https://github.com/HiveMagnus/HiveMem/releases',
     breaking: false,
   };
 }

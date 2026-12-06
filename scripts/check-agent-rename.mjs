@@ -30,7 +30,10 @@ try {
   const port = JSON.parse(docker(['inspect', container]))[0].NetworkSettings.Ports['6333/tcp'][0].HostPort;
   const qdrant = `http://127.0.0.1:${port}`;
   const q = async (path, method = 'GET', body) => {
-    const response = await fetch(qdrant + path, {method, headers: {'api-key': qdrantKey, 'content-type': 'application/json'}, ...(body ? {body: JSON.stringify(body)} : {})});
+    // The synchronous CLI calls below can outlast Qdrant's idle HTTP timeout.
+    const response = await fetch(qdrant + path, {method, headers: {
+      'api-key': qdrantKey, 'content-type': 'application/json', connection: 'close',
+    }, ...(body ? {body: JSON.stringify(body)} : {})});
     assert(response.ok || response.status === 404, `Qdrant ${method} ${path}: ${response.status}`);
     return response.status === 404 ? null : response.json();
   };

@@ -14,13 +14,13 @@
     "server"
   ],
   "license": "Apache-2.0",
-  "homepage": "https://github.com/ChefTaco/HiveMem#readme",
+  "homepage": "https://github.com/HiveMagnus/HiveMem#readme",
   "bugs": {
-    "url": "https://github.com/ChefTaco/HiveMem/issues"
+    "url": "https://github.com/HiveMagnus/HiveMem/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ChefTaco/HiveMem.git"
+    "url": "git+https://github.com/HiveMagnus/HiveMem.git"
   },
   "type": "module",
   "main": "dist/src/index.js",

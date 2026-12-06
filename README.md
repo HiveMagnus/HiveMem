@@ -2,7 +2,7 @@
 
 HiveMem stores, retrieves and consolidates long-term memory for agents, with workspaces, sessions, a knowledge graph and per-account permissions.
 
-It is one product in the [Hive:Magnus](https://github.com/ChefTaco/hive) suite, and it also runs on its own. The [Hive installer](https://github.com/ChefTaco/hive#readme) deploys tested combinations of the suite's products.
+It is one product in the [Hive:Magnus](https://github.com/HiveMagnus/Hive) suite, and it also runs on its own. The [Hive installer](https://github.com/HiveMagnus/Hive#readme) deploys tested combinations of the suite's products.
 
 This project was extracted from Hive with its migration history and client protocols intact. `provenance.json` records the source revision and original file hashes.
 
@@ -34,28 +34,28 @@ The production runtime is the strict TypeScript core in [`ts-core/`](ts-core), b
 - **Async reasoning queue.** Memory writes enqueue summary, peer-card, representation, conflict-scan, consolidation, dream, sleep, and forgetting-review jobs to a Qdrant-backed queue with token-threshold batching, cooldown awareness, worker heartbeats, stale-lock recovery, and retention/archive summaries.
 - **Operational telemetry and governance.** Consolidation cron runs and cursors persist separately from queue jobs; `/metrics` exposes request, embedding, Qdrant, queue, consolidation, and webhook metrics; health (no credentials needed) reports versions and subsystem readiness; admin audit APIs query memory write history, workspace export produces a portable bundle without webhook secrets, and workspace import loads one into another installation.
 - **Webhooks.** REST-managed endpoints with timestamped HMAC signatures and delivery nonces cover `memory.created`, `session.created`, `summary.updated`, `peer_card.updated`, `conflict.detected`, `queue.empty`, and `webhook.test`.
-- **Operator and agent surfaces.** Python/TypeScript SDKs, REST helper scripts, the Hermes Agent memory-provider plugin, and the memory pages of [HiveXUI](https://github.com/ChefTaco/HiveXUI), the suite UI, all use the REST API.
+- **Operator and agent surfaces.** Python/TypeScript SDKs, REST helper scripts, the Hermes Agent memory-provider plugin, and the memory pages of [HiveXUI](https://github.com/HiveMagnus/HiveXUI), the suite UI, all use the REST API.
 - **Compatibility tests.** The TypeScript core uses deterministic node:test coverage for REST compatibility, Qdrant hydration, reasoning, dashboard compatibility routes, and the Hermes plugin contract.
 
 ## Install
 
 Since 1.3, HiveMem ships only as a container image, `ghcr.io/cheftaco/hivemem`, for `linux/amd64`
 and `linux/arm64`. Each release is tagged with its exact version (for example `1.15.2`; there
-is no `latest` tag), and its [GitHub release](https://github.com/ChefTaco/HiveMem/releases)
+is no `latest` tag), and its [GitHub release](https://github.com/HiveMagnus/HiveMem/releases)
 records the image digest.
 
 **With the Hive suite.** HiveMem is normally installed by `hive.sh`, the
-[Hive suite controller](https://github.com/ChefTaco/hive#install-the-suite), in both the
+[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite), in both the
 `core` and `full` profiles. The controller pins the image by digest from a signed release
 manifest, writes its configuration and secrets, and runs its private Qdrant. The HiveMem version
 a suite release installs is the one in its signed release manifest; see the
-[current Hive release](https://github.com/ChefTaco/hive/releases).
+[current Hive release](https://github.com/HiveMagnus/Hive/releases).
 
 **Legacy npm packages.** HiveMem 1.3 and later are not published on npm. The npm package
 `@hivemagnus/hivemem-server` (the name the server source still uses) and the image
 `ghcr.io/cheftaco/hivemem-server` are the legacy 1.x line from the Hive repository:
 `npm install` and `npx` resolve that package to 1.2.2, not to this release. The
-[Hive README](https://github.com/ChefTaco/hive#the-retired-npm-packages) describes that line.
+[Hive README](https://github.com/HiveMagnus/Hive#the-retired-npm-packages) describes that line.
 The TypeScript client, [`@hivemagnus/hivemem-sdk`](sdks/typescript), is published on npm.
 The Python client, [`hivemem-sdk`](sdks/python), is installed from a `python-sdk-vX.Y.Z` tag of
 this repository; it is not on PyPI.
@@ -222,7 +222,7 @@ curl "$HIVEMEM_API_URL/v1/memories/search" \
   -d '{"query":"what do we know about qdrant backups?","workspace_id":"default","limit":5}'
 ```
 
-HiveMem has no dashboard of its own. In the Hive:Magnus suite, [HiveXUI](https://github.com/ChefTaco/HiveXUI) is the browser UI for memories, workspaces and operations such as sessions, webhooks, the graph, conflicts, consolidation and the queue. It is deployed by the [Hive installer](https://github.com/ChefTaco/hive). HiveMem keeps its own API and still runs on its own, through that API. `GET /dashboard` now returns only a placeholder page; the `/dashboard/login` and `/dashboard/api/*` compatibility routes remain for existing callers.
+HiveMem has no dashboard of its own. In the Hive:Magnus suite, [HiveXUI](https://github.com/HiveMagnus/HiveXUI) is the browser UI for memories, workspaces and operations such as sessions, webhooks, the graph, conflicts, consolidation and the queue. It is deployed by the [Hive installer](https://github.com/HiveMagnus/Hive). HiveMem keeps its own API and still runs on its own, through that API. `GET /dashboard` now returns only a placeholder page; the `/dashboard/login` and `/dashboard/api/*` compatibility routes remain for existing callers.
 
 ## Register an Agent
 

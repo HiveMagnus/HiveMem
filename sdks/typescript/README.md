@@ -1,6 +1,6 @@
 # @hivemagnus/hivemem-sdk
 
-TypeScript client for [HiveMem](https://github.com/ChefTaco/HiveMem), the shared long-term memory service for AI agents. It wraps the HiveMem REST API with typed helpers for memories, search, sessions, prompt context, peer cards, conclusions, queue operations, and webhooks.
+TypeScript client for [HiveMem](https://github.com/HiveMagnus/HiveMem), the shared long-term memory service for AI agents. It wraps the HiveMem REST API with typed helpers for memories, search, sessions, prompt context, peer cards, conclusions, queue operations, and webhooks.
 
 - Zero runtime dependencies; uses the platform `fetch` (Node.js 18.17+, Deno, Bun, browsers, edge runtimes).
 - ESM-only, with bundled type declarations.
@@ -13,7 +13,7 @@ TypeScript client for [HiveMem](https://github.com/ChefTaco/HiveMem), the shared
 npm install @hivemagnus/hivemem-sdk
 ```
 
-You need a running HiveMem server and an agent token. See the [HiveMem README](https://github.com/ChefTaco/HiveMem#readme) for how to run the server and register an agent.
+You need a running HiveMem server and an agent token. See the [HiveMem README](https://github.com/HiveMagnus/HiveMem#readme) for how to run the server and register an agent.
 
 ## Quick start
 
@@ -141,7 +141,7 @@ const ok = await verifyHiveMemWebhook({
 
 ## Releasing
 
-Maintainers: see [RELEASING.md](https://github.com/ChefTaco/HiveMem/blob/main/sdks/typescript/RELEASING.md). In short, bump the version, push a tag `sdk-vX.Y.Z`, and approve the publish run.
+Maintainers: see [RELEASING.md](https://github.com/HiveMagnus/HiveMem/blob/main/sdks/typescript/RELEASING.md). In short, bump the version, push a tag `sdk-vX.Y.Z`, and approve the publish run.
 
 ## License
 

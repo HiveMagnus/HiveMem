@@ -9,7 +9,7 @@ git tag `python-sdk-vX.Y.Z` of this repository (see [RELEASING.md](RELEASING.md)
 with pip:
 
 ```bash
-pip install "hivemem-sdk @ git+https://github.com/ChefTaco/HiveMem@python-sdk-vX.Y.Z#subdirectory=sdks/python"
+pip install "hivemem-sdk @ git+https://github.com/HiveMagnus/HiveMem@python-sdk-vX.Y.Z#subdirectory=sdks/python"
 ```
 
 Pin the tag, not `main`. From a checkout, `pip install -e sdks/python`. `hivemem_sdk.__version__`

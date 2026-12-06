@@ -27,5 +27,5 @@ installed tarball. A version already on npm is skipped, so re-running a tag is h
 
 - GitHub: Settings > Environments > `npm-publish`, with at least one required reviewer.
 - npm: on the `@hivemagnus/hivemem-sdk` package settings, add a trusted publisher for GitHub
-  Actions with repository `ChefTaco/HiveMem`, workflow `publish-sdk.yml` and environment
+  Actions with repository `HiveMagnus/HiveMem`, workflow `publish-sdk.yml` and environment
   `npm-publish`.

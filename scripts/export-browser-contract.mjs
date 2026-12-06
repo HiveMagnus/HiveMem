@@ -22,7 +22,7 @@ mkdirSync(output, { mode: 0o700 });
 writeFileSync(resolve(output, 'hivemem.openapi.json'), bytes, { mode: 0o600 });
 writeFileSync(resolve(output, 'hivemem.provenance.json'), JSON.stringify({
   schema: 1, product: 'hivemem', contractVersion: 1, productVersion,
-  repository: 'https://github.com/ChefTaco/HiveMem', revision, source,
+  repository: 'https://github.com/HiveMagnus/HiveMem', revision, source,
   sha256: createHash('sha256').update(bytes).digest('hex'), license: 'Apache-2.0',
 }, null, 2) + '\n', { mode: 0o600 });
 for (const name of ['LICENSE', 'NOTICE']) writeFileSync(resolve(output, name), git('show', revision + ':' + name), { mode: 0o600 });

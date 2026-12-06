@@ -13,13 +13,13 @@
     "context",
     "sdk"
   ],
-  "homepage": "https://github.com/ChefTaco/HiveMem/tree/main/sdks/typescript#readme",
+  "homepage": "https://github.com/HiveMagnus/HiveMem/tree/main/sdks/typescript#readme",
   "bugs": {
-    "url": "https://github.com/ChefTaco/HiveMem/issues"
+    "url": "https://github.com/HiveMagnus/HiveMem/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ChefTaco/HiveMem.git",
+    "url": "git+https://github.com/HiveMagnus/HiveMem.git",
     "directory": "sdks/typescript"
   },
   "license": "Apache-2.0",

@@ -19,10 +19,10 @@ classifiers = [
 dependencies = ["httpx>=0.28.0"]
 
 [project.urls]
-Homepage = "https://github.com/ChefTaco/HiveMem/tree/main/sdks/python"
-Repository = "https://github.com/ChefTaco/HiveMem"
-Issues = "https://github.com/ChefTaco/HiveMem/issues"
-Changelog = "https://github.com/ChefTaco/HiveMem/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/HiveMagnus/HiveMem/tree/main/sdks/python"
+Repository = "https://github.com/HiveMagnus/HiveMem"
+Issues = "https://github.com/HiveMagnus/HiveMem/issues"
+Changelog = "https://github.com/HiveMagnus/HiveMem/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["setuptools>=77"]

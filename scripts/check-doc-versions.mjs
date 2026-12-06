@@ -9,7 +9,7 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
 /** Version references a document may make, each tied to the package that owns the version. */
 export const patterns = [
-  { owner: 'server', pattern: /ghcr\.io\/cheftaco\/hivemem:v?(\d+\.\d+\.\d+)/g },
+  { owner: 'server', pattern: /ghcr\.io\/(?:cheftaco|hivemagnus)\/hivemem:v?(\d+\.\d+\.\d+)/g },
   { owner: 'sdk', pattern: /@hivemagnus\/hivemem-sdk@(\d+\.\d+\.\d+)/g },
 ];
 

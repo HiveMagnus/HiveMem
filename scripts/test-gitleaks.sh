@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression checks use only generated, synthetic credentials in disposable repos.
+# Regression checks use only synthetic credentials in disposable repos.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 umask 077
@@ -103,9 +103,10 @@ if awk '/^\[\[/ { if (paths && !rules) bad = 1; global = ($0 == "[[allowlists]]"
 fi
 allowlisted_files=(ts-core/src/actor-credentials.ts ts-core/tests/auth-hardening.test.ts)
 # File allowlists excuse only their exact reviewed values. Any other credential placed
-# in an allowlisted file must still be reported. Tokens are random and generated here.
+# in an allowlisted file must still be reported. Use a stable synthetic payload
+# with enough distinct characters to always exceed the generic-key entropy floor.
 scoped="$temporary/scoped"
-random_token() { head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-36; }
+foreign='Q7m4T3x8wN6pK1zV9gB2rC5sH0yJdFLtaREU'
 for allowlisted in "${allowlisted_files[@]}"; do
   rm -rf "$scoped"
   mkdir -p "$scoped/scripts" "$scoped/$(dirname "$allowlisted")" "$scoped/elsewhere"
@@ -127,7 +128,6 @@ for allowlisted in "${allowlisted_files[@]}"; do
   rm -rf elsewhere
   # A credential for another rule, then for the same rule, is reported in that file.
   for line in 'note: ghp_%s' 'api_key = "%s"'; do
-    foreign="$(random_token)"
     cp "$root/$allowlisted" "$allowlisted"
     printf "\n$line\n" "$foreign" >> "$allowlisted"
     git add "$allowlisted"

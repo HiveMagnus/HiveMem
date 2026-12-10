@@ -11,19 +11,24 @@ import type { JWTVerifyGetKey } from "jose";
 /** HiveMem's resource audience when `OATHWEAVE_AUDIENCE` is unset. */
 export const HIVEMEM_OATHWEAVE_AUDIENCE = "hivemem";
 
-/** A product audience (`hivemem`) or a per-server one (`hivemem@<serverId>`), as Oathweave issues them. */
-const OATHWEAVE_AUDIENCE_PATTERN = /^[a-z][a-z0-9-]{0,47}(?:@(?!.*--)[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?)?$/;
+/**
+ * HiveMem's own audience: `hivemem`, or `hivemem@<serverId>` on a suite v4 Agent server. The server
+ * ID follows HiveCommon's link-kit rule (lowercase letters, digits and single dashes, at most 48
+ * characters, no trailing dash). Another product's name is refused, so a typo cannot make HiveMem
+ * accept tokens issued for another product.
+ */
+const OATHWEAVE_AUDIENCE_PATTERN = /^hivemem(?:@(?!.*--)[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?)?$/;
 
 /**
  * `OATHWEAVE_AUDIENCE`: the one audience HiveMem accepts on Oathweave user and service tokens.
- * Unset (or blank) means `hivemem`. A value is either a product audience or `<product>@<serverId>`;
- * anything else (several audiences, spaces, a URL) is refused at start.
+ * Unset (or blank) means `hivemem`. A value is `hivemem` or `hivemem@<serverId>`; anything else
+ * (another product, several audiences, spaces, a URL) is refused at start.
  */
 export function oathweaveAudience(raw: string | undefined): string {
   if (raw === undefined || raw.trim() === "") return HIVEMEM_OATHWEAVE_AUDIENCE;
   const value = raw.trim();
   if (!OATHWEAVE_AUDIENCE_PATTERN.test(value))
-    throw new Error("OATHWEAVE_AUDIENCE must be one audience: a product name such as hivemem, or <product>@<serverId>");
+    throw new Error("OATHWEAVE_AUDIENCE must be hivemem or hivemem@<serverId>");
   return value;
 }
 

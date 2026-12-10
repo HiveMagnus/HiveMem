@@ -57,7 +57,7 @@ test("resource verification rejects wrong audiences and revoked sessions", async
   await assert.rejects(verify(await token("hivemem")));
 });
 
-test("OATHWEAVE_AUDIENCE defaults to hivemem and accepts one product or <product>@<serverId> audience", () => {
+test("OATHWEAVE_AUDIENCE defaults to hivemem and accepts only hivemem or hivemem@<serverId>", () => {
   assert.equal(HIVEMEM_OATHWEAVE_AUDIENCE, "hivemem");
   assert.equal(oathweaveAudience(undefined), "hivemem");
   assert.equal(oathweaveAudience(""), "hivemem");
@@ -65,7 +65,11 @@ test("OATHWEAVE_AUDIENCE defaults to hivemem and accepts one product or <product
   assert.equal(oathweaveAudience("hivemem"), "hivemem");
   assert.equal(oathweaveAudience("hivemem@lab-agents-1"), "hivemem@lab-agents-1");
   assert.equal(oathweaveAudience(" hivemem@a "), "hivemem@a");
-  for (const raw of ["hivemem emberpath", "hivemem,emberpath", "HiveMem", "https://memory.example.com", "hivemem@", "@srv", "hivemem@a--b", "hivemem@srv-", "hivemem@a@b", "1hivemem", `hivemem@${"a".repeat(49)}`])
+  assert.equal(oathweaveAudience(`hivemem@${"a".repeat(48)}`), `hivemem@${"a".repeat(48)}`);
+  // Another product's audience would make HiveMem accept that product's tokens.
+  for (const raw of ["emberpath", "oathweave", "hive-registry", "hiveskills", "hiveskills@lab-1", "emberpath@lab-agents-1", "hivemem-x", "xhivemem", "hivemem-x@lab-1"])
+    assert.throws(() => oathweaveAudience(raw), /OATHWEAVE_AUDIENCE must be hivemem or hivemem@<serverId>/, raw);
+  for (const raw of ["hivemem emberpath", "hivemem,emberpath", "HiveMem", "https://memory.example.com", "hivemem@", "@srv", "hivemem@a--b", "hivemem@srv-", "hivemem@1srv", "hivemem@Srv", "hivemem@a@b", "1hivemem", `hivemem@${"a".repeat(49)}`])
     assert.throws(() => oathweaveAudience(raw), /OATHWEAVE_AUDIENCE/, raw);
 });
 

@@ -3,8 +3,8 @@
 ## [Unreleased]
 
 - Adds `OATHWEAVE_AUDIENCE`, the one audience accepted on Oathweave user and service tokens
-  (default `hivemem`, unchanged). A suite v4 Agent server sets `hivemem@<serverId>`; a malformed
-  value stops the start.
+  (default `hivemem`, unchanged). A suite v4 Agent server sets `hivemem@<serverId>`; any other
+  value (another product's audience included) stops the start.
 - Rebuilds the suite container images with Node.js 26.15.0.
 
 ## [1.15.2] - 2026-12-04

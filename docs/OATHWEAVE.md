@@ -18,9 +18,9 @@ on every request.
 HiveMem accepts one exact audience on Oathweave user and service tokens: `hivemem` by default.
 `OATHWEAVE_AUDIENCE` changes it. A suite v4 Agent server sets the per-server form
 `hivemem@<serverId>` (for example `hivemem@lab-agents-1`), so a token issued for another
-server's HiveMem is refused. The value is one audience only: a lowercase product name, or a
-product name, `@` and a server ID (lowercase letters, digits and single dashes, at most 48
-characters). Several audiences, spaces or a URL stop the start. Unset or blank keeps `hivemem`,
+server's HiveMem is refused. The value is `hivemem` or `hivemem@<serverId>`, where the server ID is lowercase letters,
+digits and single dashes (at most 48 characters, starting with a letter, not ending in a dash).
+Another product's audience, several audiences, spaces or a URL stop the start. Unset or blank keeps `hivemem`,
 and nothing else changes. Change the audience together with Oathweave's grants for HiveXUI and
 the linked services, or their tokens are refused.
 

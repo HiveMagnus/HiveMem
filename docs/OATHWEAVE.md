@@ -13,6 +13,17 @@ Verification uses the shared `@hivemagnus/hive-common` Oathweave verifier; token
 redirects, request timeouts). The signature, audience, issuer and token times are checked
 on every request.
 
+## Token audience
+
+HiveMem accepts one exact audience on Oathweave user and service tokens: `hivemem` by default.
+`OATHWEAVE_AUDIENCE` changes it. A suite v4 Agent server sets the per-server form
+`hivemem@<serverId>` (for example `hivemem@lab-agents-1`), so a token issued for another
+server's HiveMem is refused. The value is one audience only: a lowercase product name, or a
+product name, `@` and a server ID (lowercase letters, digits and single dashes, at most 48
+characters). Several audiences, spaces or a URL stop the start. Unset or blank keeps `hivemem`,
+and nothing else changes. Change the audience together with Oathweave's grants for HiveXUI and
+the linked services, or their tokens are refused.
+
 ## Clock tolerance
 
 Browser and service tokens are accepted up to 5 seconds outside their `exp`, `nbf` and
@@ -117,7 +128,8 @@ selects the browser issuer is linked with that https issuer instead. Any other i
 shape is refused at startup. Service tokens use the same shared verifier and JWKS
 endpoint as browser tokens. A token is accepted
 only when it is signed by the configured JWKS, names exactly one linked issuer and
-client (`sub` and `clientId` agree), has the audience `hivemem`, is an access token
+client (`sub` and `clientId` agree), has HiveMem's audience (`hivemem` unless
+`OATHWEAVE_AUDIENCE` sets another), is an access token
 of the `SERVICE_ACCOUNT` actor type without a user session, and lives at most fifteen
 minutes. Its `hivemem:` permissions become HiveMem scopes, limited to the link's
 `scopes`: Oathweave can narrow, never widen, what the service may do. A token with no

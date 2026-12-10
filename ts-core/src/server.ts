@@ -4,7 +4,7 @@ import { metadata, findPackageRoot } from './release/runtime.js';
 const releaseMetadata = () => metadata(findPackageRoot(import.meta.url, '@hivemagnus/hivemem-server'));
 import type { JsonValue } from "./types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { configuredOathweaveServiceVerifier, configuredOathweaveVerifier, type OathweaveIdentity, type OathweaveServiceIdentity } from "./identity.js";
+import { configuredOathweaveServiceVerifier, configuredOathweaveVerifier, oathweaveAudience, type OathweaveIdentity, type OathweaveServiceIdentity } from "./identity.js";
 import { AuthError, isUsableSigningSecret, MAX_TOKEN_LINEAGE, parentTokenIds, signToken, verifyBearerToken } from "./auth.js";
 import { DEFAULT_AGENT_SCOPES } from "./issue-token.js";
 import { InMemoryHiveMemStore } from "./store.js";
@@ -534,6 +534,8 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
   if (renewalSecret && (Buffer.byteLength(renewalSecret) < 32 || renewalSecret === jwtSecret)) {
     throw new Error("HIVEMEM_RENEWAL_SECRET must be independent and at least 32 bytes");
   }
+  // A bad OATHWEAVE_AUDIENCE stops the start even before Oathweave is configured.
+  oathweaveAudience(process.env.OATHWEAVE_AUDIENCE);
   const verifyIdentity = options.verifyOathweave ?? configuredOathweaveVerifier();
   const accountLinks=options.oathweaveAccountLinks ?? parseAccountLinks(process.env.HIVEMEM_OATHWEAVE_IDENTITIES_JSON??'[]');
   const serviceLinks=options.oathweaveServiceLinks ?? parseServiceLinks(process.env.HIVEMEM_OATHWEAVE_SERVICES_JSON??'[]');

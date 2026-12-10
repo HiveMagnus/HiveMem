@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { createHiveMemHandler } from "../src/server.js";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { createOathweaveServiceVerifier, createOathweaveVerifier, oathweaveClockToleranceSec, oathweaveSessionCacheMs } from "../src/identity.js";
+import { createOathweaveServiceVerifier, createOathweaveVerifier, HIVEMEM_OATHWEAVE_AUDIENCE, oathweaveAudience, oathweaveClockToleranceSec, oathweaveSessionCacheMs } from "../src/identity.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,6 +55,55 @@ test("resource verification rejects wrong audiences and revoked sessions", async
   await assert.rejects(verify(await token("emberpath")));
   online = false;
   await assert.rejects(verify(await token("hivemem")));
+});
+
+test("OATHWEAVE_AUDIENCE defaults to hivemem and accepts one product or <product>@<serverId> audience", () => {
+  assert.equal(HIVEMEM_OATHWEAVE_AUDIENCE, "hivemem");
+  assert.equal(oathweaveAudience(undefined), "hivemem");
+  assert.equal(oathweaveAudience(""), "hivemem");
+  assert.equal(oathweaveAudience("  "), "hivemem");
+  assert.equal(oathweaveAudience("hivemem"), "hivemem");
+  assert.equal(oathweaveAudience("hivemem@lab-agents-1"), "hivemem@lab-agents-1");
+  assert.equal(oathweaveAudience(" hivemem@a "), "hivemem@a");
+  for (const raw of ["hivemem emberpath", "hivemem,emberpath", "HiveMem", "https://memory.example.com", "hivemem@", "@srv", "hivemem@a--b", "hivemem@srv-", "hivemem@a@b", "1hivemem", `hivemem@${"a".repeat(49)}`])
+    assert.throws(() => oathweaveAudience(raw), /OATHWEAVE_AUDIENCE/, raw);
+});
+
+test("a configured per-server audience accepts only that audience", async () => {
+  const keys = await generateKeyPair("RS256");
+  const issuer = "https://identity.example.com";
+  const verify = createOathweaveVerifier(
+    { issuer, jwksUrl: `${issuer}/jwks`, userinfoUrl: `${issuer}/userinfo`, audience: oathweaveAudience("hivemem@lab-agents-1") },
+    {
+      sessionCacheMs: 0,
+      keys: createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "test" }] }),
+      fetch: async () => Response.json({ sub: "fake-user" }),
+    },
+  );
+  const token = (audience: string) =>
+    new SignJWT({ actorType: "USER", sessionId: "fake-session", clientId: "hivexui-hivemem", roles: [], permissions: ["hivemem:memories:read"] })
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .setSubject("fake-user")
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setJti("fake-jti")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(keys.privateKey);
+  assert.deepEqual((await verify(await token("hivemem@lab-agents-1"))).permissions, ["hivemem:memories:read"]);
+  await assert.rejects(verify(await token("hivemem")), "the product-wide audience is not accepted by a per-server HiveMem");
+  await assert.rejects(verify(await token("hivemem@lab-agents-2")), "another server's audience is refused");
+});
+
+test("a malformed OATHWEAVE_AUDIENCE stops the server from starting", () => {
+  const previous = process.env.OATHWEAVE_AUDIENCE;
+  process.env.OATHWEAVE_AUDIENCE = "hivemem emberpath";
+  try {
+    assert.throws(() => createHiveMemHandler({ store: new InMemoryHiveMemStore(), jwtSecret: "f".repeat(64) }), /OATHWEAVE_AUDIENCE/);
+  } finally {
+    if (previous === undefined) delete process.env.OATHWEAVE_AUDIENCE;
+    else process.env.OATHWEAVE_AUDIENCE = previous;
+  }
 });
 
 test("HTTP keeps identity reads scoped and prevents role-based write escalation", async () => {

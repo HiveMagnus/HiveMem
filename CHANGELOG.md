@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rebuilds the suite container images with Node.js 26.15.0.
+
 ## [1.15.2] - 2026-12-04
 
 ### Fixed

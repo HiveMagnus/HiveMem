@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-11
+
 - A linked Agent server creates a local operator record for an assigned Ops user on first use.
   An existing account mapping still selects that account, within the token's granted scopes.
 

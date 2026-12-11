@@ -24,4 +24,4 @@ jobs:
     with:
       node-version: '26.15.0'
       images: >-
-        [{"name":"hivemem","version":"1.15.2","file":"Dockerfile"}]
+        [{"name":"hivemem","version":"1.16.0","file":"Dockerfile"}]

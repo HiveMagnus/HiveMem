@@ -84,8 +84,8 @@ test("a configured per-server audience accepts only that audience", async () => 
       fetch: async () => Response.json({ sub: "fake-user" }),
     },
   );
-  const token = (audience: string) =>
-    new SignJWT({ actorType: "USER", sessionId: "fake-session", clientId: "hivexui-hivemem", roles: [], permissions: ["hivemem:memories:read"] })
+  const token = (audience: string, installation = "lab-agents-1") =>
+    new SignJWT({ actorType: "USER", sessionId: "fake-session", clientId: "hivexui-hivemem", roles: [], permissions: ["hivemem:memories:read"], hive_installation: installation })
       .setProtectedHeader({ alg: "RS256", kid: "test" })
       .setSubject("fake-user")
       .setIssuer(issuer)
@@ -97,6 +97,40 @@ test("a configured per-server audience accepts only that audience", async () => 
   assert.deepEqual((await verify(await token("hivemem@lab-agents-1"))).permissions, ["hivemem:memories:read"]);
   await assert.rejects(verify(await token("hivemem")), "the product-wide audience is not accepted by a per-server HiveMem");
   await assert.rejects(verify(await token("hivemem@lab-agents-2")), "another server's audience is refused");
+  await assert.rejects(verify(await token("hivemem@lab-agents-1", "lab-agents-2")), "a mismatched installation claim is refused");
+});
+
+test("an assigned linked browser user gets a private memory identity without gaining write access or a native credential", async () => {
+  const previous = process.env.OATHWEAVE_AUDIENCE;
+  process.env.OATHWEAVE_AUDIENCE = "hivemem@agents-one";
+  const store = new InMemoryHiveMemStore();
+  let installation = "agents-one";
+  const server = createServer(createHiveMemHandler({ store, jwtSecret: "f".repeat(64), oathweaveAccountLinks: [],
+    verifyOathweave: async () => ({ subject: "fixture-user", issuer: "https://ops.example.com", agentServerId: installation,
+      sessionId: "fixture-session", tokenId: "fixture-jti", roles: [], permissions: ["hivemem:memories:read"], displayName: "Fixture user" }),
+  })).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const headers = { authorization: `Bearer ${Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url")}.fixture.signature`,
+    "content-type": "application/json" };
+  try {
+    assert.equal((await fetch(origin + "/v1/memories/browse", { headers })).status, 200);
+    const user = store.listAgents(operator).find(agent => agent.display_name === "Fixture user");
+    assert(user);
+    assert.match(user.agent_id, /^oathweave-[a-f0-9]{22}$/);
+    assert.equal((await fetch(origin + "/v1/memories", { method: "POST", headers, body: JSON.stringify({ content: "Fixture content" }) })).status, 403);
+    assert.throws(() => store.registerAgent(operator, { agent_id: "oathweave-" + "a".repeat(22), display_name: "Fixture agent" }, "fixture-token"), /reserved/);
+    assert.throws(() => store.assertCredentialActive({ agentId: user.agent_id, scopes: ["memories:read"], rawClaims: {} }), /linked Oathweave/);
+    installation = "agents-two";
+    assert.equal((await fetch(origin + "/v1/memories/browse", { headers })).status, 401);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => { server.close(() => resolve()); });
+    if (previous === undefined) delete process.env.OATHWEAVE_AUDIENCE;
+    else process.env.OATHWEAVE_AUDIENCE = previous;
+  }
 });
 
 test("a malformed OATHWEAVE_AUDIENCE stops the server from starting", () => {

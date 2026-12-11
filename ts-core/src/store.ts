@@ -2,6 +2,7 @@ import { semanticConfig, SemanticIndex } from "./semantic-index.js";
 import { MULTIMODAL_REFERENCE_METADATA_MAX_BYTES, principalQuotasFromEnv, QuotaExceededError, type PrincipalQuotas } from './quotas.js';
 import { actorCredentialAssignSchema, actorCredentialDigest, actorCredentialOperator, actorCredentialSchema, actorReceiptCipher, DEFAULT_RENEWAL_GRACE_SECONDS } from './actor-credentials.js';
 import { signToken } from './auth.js';
+import { LINKED_OPERATOR_CREDENTIAL, LINKED_OPERATOR_PREFIX } from './linked-operator.js';
 import { allowedPrivateWebhookHost, deliverWebhook, WebhookDeliveryError, type WebhookRequest } from "./webhook-transport.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -3259,15 +3260,39 @@ export class InMemoryHiveMemStore {
 
   /** IDs the server knows as identities without an agent record: linked accounts and services. */
   private readonly reservedIdentityIds = new Set<string>();
+  private linkedOperatorNamespace = false;
 
   /** The server names the local IDs of its configured account and service links; they are never enrolled as agents. */
   reserveIdentityIds(ids: Iterable<string>): void {
     for (const id of ids) this.reservedIdentityIds.add(id);
   }
 
+  reserveLinkedOperatorNamespace(): void {
+    this.linkedOperatorNamespace = true;
+  }
+
+  private linkedOperatorId(agentId: string): boolean {
+    return this.linkedOperatorNamespace && agentId.startsWith(LINKED_OPERATOR_PREFIX);
+  }
+
+  /** Only the verified linked Oathweave request path can create an identity in this namespace. */
+  ensureLinkedOperator(agentId: string, displayName: string): void {
+    if (!this.linkedOperatorId(agentId) || this.reservedIdentityIds.has(agentId))
+      throw new ForbiddenError("The linked operator identity is already reserved");
+    const current = this.agents.get(agentId);
+    if (current) {
+      if (current.metadata.oathweave_linked_operator !== true)
+        throw new ForbiddenError("The linked operator ID already belongs to a different account");
+      return;
+    }
+    this.agents.set(agentId, { agent_id: agentId, display_name: displayName.trim().slice(0, 200) || agentId,
+      description: null, created_at: nowIso(), memory_counts: {}, metadata: { oathweave_linked_operator: true } });
+    this.queuePersistence();
+  }
+
   /** Whether `agentId` is in use as an identity although it may have no agent record. */
   private identityInUse(principal: AuthPrincipal, agentId: string): boolean {
-    if (agentId === principal.agentId || this.reservedIdentityIds.has(agentId)) return true;
+    if (agentId === principal.agentId || this.reservedIdentityIds.has(agentId) || this.linkedOperatorId(agentId)) return true;
     // Archived workspaces count too: their owner can restore them.
     for (const workspace of this.workspaces.values())
       if (workspace.owner_agent_id === agentId || workspace.members.some(member => member.agent_id === agentId && member.role === 'owner')) return true;
@@ -3381,6 +3406,8 @@ export class InMemoryHiveMemStore {
   }
 
   assertCredentialActive(principal: AuthPrincipal): void {
+    if (this.linkedOperatorId(principal.agentId) && principal.rawClaims.credential !== LINKED_OPERATOR_CREDENTIAL)
+      throw new ForbiddenError("This identity signs in through the linked Oathweave server");
     const agent = this.agents.get(principal.agentId);
     if (agent && (agent as AgentInfo & { active?: boolean }).active === false) throw new ForbiddenError("Agent is disabled");
     const generation = this.credentialGeneration(principal.agentId);
@@ -3467,6 +3494,7 @@ export class InMemoryHiveMemStore {
   registerAgent(principal: AuthPrincipal, body: unknown, token: string): AgentRegistered {
     if (!isAdmin(principal)) throw new ForbiddenError("Admin role is required");
     const parsed = parseAgentRegister(body);
+    if (this.linkedOperatorId(parsed.agent_id)) throw new ForbiddenError("This ID is reserved for linked Oathweave users");
     if (this.agents.has(parsed.agent_id)) throw new ConflictError("Agent '" + parsed.agent_id + "' already registered");
     const createdAt = nowIso();
     this.agents.set(parsed.agent_id, {

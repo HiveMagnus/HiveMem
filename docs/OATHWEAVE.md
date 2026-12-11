@@ -55,7 +55,9 @@ its token's expiry, which covers the largest clock tolerance.
 [{"issuer":"https://identity.example.com","subject":"example-subject","localId":"existing-product-identity","credentialGeneration":0}]
 ```
 
-`localId` means existing agent ID that owns the intended memory/workspace data. Unlinked subjects are denied.
+`localId` means the existing agent ID that owns the intended memory and workspace data. Standalone
+and Suite 3 require this mapping. On a linked Agent server, a verified Ops user JWT naming the
+server and granting HiveMem permissions can create a separate local record on first use.
 The account must already exist and be active. `credentialGeneration` pins the
 reviewed product credential generation (zero when omitted); it is not copied from
 the identity token. An existing rotated account needs its current generation in

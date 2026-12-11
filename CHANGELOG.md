@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A linked Agent server creates a local operator record for an assigned Ops user on first use.
+  An existing account mapping still selects that account, within the token's granted scopes.
+
 - Adds `OATHWEAVE_AUDIENCE`, the one audience accepted on Oathweave user and service tokens
   (default `hivemem`, unchanged). A suite v4 Agent server sets `hivemem@<serverId>`; any other
   value (another product's audience included) stops the start.

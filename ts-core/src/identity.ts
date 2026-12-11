@@ -17,7 +17,7 @@ export const HIVEMEM_OATHWEAVE_AUDIENCE = "hivemem";
  * characters, no trailing dash). Another product's name is refused, so a typo cannot make HiveMem
  * accept tokens issued for another product.
  */
-const OATHWEAVE_AUDIENCE_PATTERN = /^hivemem(?:@(?!.*--)[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?)?$/;
+const OATHWEAVE_AUDIENCE_PATTERN = /^hivemem(?:@((?!.*--)[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?))?$/;
 
 /**
  * `OATHWEAVE_AUDIENCE`: the one audience HiveMem accepts on Oathweave user and service tokens.
@@ -32,6 +32,10 @@ export function oathweaveAudience(raw: string | undefined): string {
   return value;
 }
 
+export function audienceServerId(audience: string): string | undefined {
+  return OATHWEAVE_AUDIENCE_PATTERN.exec(audience)?.[1];
+}
+
 export interface OathweaveOptions {
   issuer: string;
   jwksUrl: string;
@@ -42,7 +46,7 @@ export interface OathweaveOptions {
 export type OathweaveIdentity = Pick<
   OathweaveUserPrincipal,
   "subject" | "issuer" | "sessionId" | "tokenId" | "roles" | "permissions" | "displayName"
->;
+> & { agentServerId?: string };
 /** The parts of a verified service principal HiveMem uses. */
 export type OathweaveServiceIdentity = Pick<
   OathweaveServicePrincipal,
@@ -105,6 +109,7 @@ const clamp = (value: number, max: number) => Math.min(Math.max(0, value), max);
  * is reused. Failure is closed.
  */
 export function createOathweaveVerifier(options: OathweaveOptions, overrides: Overrides = {}) {
+  const agentServer = audienceServerId(options.audience);
   const verifier = createSharedVerifier({
     issuer: options.issuer,
     audience: options.audience,
@@ -117,11 +122,13 @@ export function createOathweaveVerifier(options: OathweaveOptions, overrides: Ov
     ...(overrides.fetch ? { fetch: overrides.fetch } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
   });
-  return async (token: string): Promise<OathweaveUserPrincipal> => {
+  return async (token: string): Promise<OathweaveUserPrincipal & { agentServerId?: string }> => {
     const principal = await verifier.verifyUser(token);
     if (!Array.isArray(principal.claims.roles) || principal.claims.clientId !== principal.clientId)
       throw new OathweaveError("invalid_claims");
-    return principal;
+    if (agentServer && principal.claims["hive_installation"] !== agentServer)
+      throw new OathweaveError("invalid_claims");
+    return agentServer ? { ...principal, agentServerId: agentServer } : principal;
   };
 }
 

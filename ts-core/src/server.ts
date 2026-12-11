@@ -1,10 +1,11 @@
 import { parseAccountLinks, linkedAccount, parseServiceLinks, linkedService, type AccountLink, type ServiceLink } from './account-links.js';
+import { LINKED_OPERATOR_CREDENTIAL, linkedOperatorId } from './linked-operator.js';
 import { maintenanceActive } from './release/runtime.js';
 import { metadata, findPackageRoot } from './release/runtime.js';
 const releaseMetadata = () => metadata(findPackageRoot(import.meta.url, '@hivemagnus/hivemem-server'));
 import type { JsonValue } from "./types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { configuredOathweaveServiceVerifier, configuredOathweaveVerifier, oathweaveAudience, type OathweaveIdentity, type OathweaveServiceIdentity } from "./identity.js";
+import { audienceServerId, configuredOathweaveServiceVerifier, configuredOathweaveVerifier, oathweaveAudience, type OathweaveIdentity, type OathweaveServiceIdentity } from "./identity.js";
 import { AuthError, isUsableSigningSecret, MAX_TOKEN_LINEAGE, parentTokenIds, signToken, verifyBearerToken } from "./auth.js";
 import { DEFAULT_AGENT_SCOPES } from "./issue-token.js";
 import { InMemoryHiveMemStore } from "./store.js";
@@ -535,7 +536,7 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
     throw new Error("HIVEMEM_RENEWAL_SECRET must be independent and at least 32 bytes");
   }
   // A bad OATHWEAVE_AUDIENCE stops the start even before Oathweave is configured.
-  oathweaveAudience(process.env.OATHWEAVE_AUDIENCE);
+  const linkedServer = audienceServerId(oathweaveAudience(process.env.OATHWEAVE_AUDIENCE));
   const verifyIdentity = options.verifyOathweave ?? configuredOathweaveVerifier();
   const accountLinks=options.oathweaveAccountLinks ?? parseAccountLinks(process.env.HIVEMEM_OATHWEAVE_IDENTITIES_JSON??'[]');
   const serviceLinks=options.oathweaveServiceLinks ?? parseServiceLinks(process.env.HIVEMEM_OATHWEAVE_SERVICES_JSON??'[]');
@@ -543,6 +544,7 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
   const maxBodyBytes = options.maxBodyBytes ?? Number.parseInt(process.env.HIVEMEM_MAX_BODY_BYTES ?? "1048576", 10);
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes < 1024) throw new Error("HIVEMEM_MAX_BODY_BYTES must be an integer of at least 1024");
   const store = options.store ?? new InMemoryHiveMemStore();
+  if (linkedServer) store.reserveLinkedOperatorNamespace();
   // Linked accounts and services act under these local IDs; none may be enrolled as an agent.
   store.reserveIdentityIds([...accountLinks, ...serviceLinks].map((link) => link.localId));
   const idempotency = new IdempotencyCache(options.idempotency);
@@ -636,13 +638,26 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
           try { identity=await verifyIdentity(supplied); } catch { throw new AuthError(401,'Invalid or revoked identity session'); }
           // Checked on every request: the userinfo reuse window never lets a revoked token through.
           if (isRevoked(identity.tokenId)) throw new AuthError(401, 'JWT has been revoked');
+          if (linkedServer && identity.agentServerId !== linkedServer)
+            throw new AuthError(401, 'The identity token does not name this Agent server');
           let link: AccountLink;
-          try {link=linkedAccount(accountLinks,identity);} catch {throw new AuthError(403,'An explicit memory account link is required');}
+          let automatic = false;
+          try { link = linkedAccount(accountLinks, identity); } catch {
+            if (!linkedServer) throw new AuthError(403, 'An explicit memory account link is required');
+            automatic = true;
+            link = { localId: linkedOperatorId(identity), subject: identity.subject, issuer: identity.issuer };
+          }
           const agentId = link.localId;
           // An optional link ceiling narrows what Oathweave grants; it never widens it.
           const scopes=withinCeiling(identity.permissions.filter(value=>value.startsWith('hivemem:')).map(value=>value.slice('hivemem:'.length)), link.scopes);
-          const principal: AuthPrincipal = {agentId,scopes,rawClaims:{sub:agentId,role:'agent',scope:scopes.join(' '),iss:identity.issuer,session_id:identity.sessionId,token_generation:link.credentialGeneration ?? 0}};
-          try {store.getAgent(principal,agentId);} catch {throw new AuthError(403,'The linked memory account does not exist');}
+          if (automatic && scopes.length === 0) throw new AuthError(403, 'The Agent server role grants no memory permissions');
+          const principal: AuthPrincipal = { agentId, scopes, rawClaims: { sub: agentId, role: 'agent', scope: scopes.join(' '),
+            iss: identity.issuer, session_id: identity.sessionId, token_generation: link.credentialGeneration ?? 0,
+            ...(automatic ? { credential: LINKED_OPERATOR_CREDENTIAL } : {}) } };
+          if (automatic) store.ensureLinkedOperator(agentId, identity.displayName);
+          else {
+            try { store.getAgent(principal, agentId); } catch { throw new AuthError(403, 'The linked memory account does not exist'); }
+          }
           store.assertCredentialActive(principal);
           resourcePrincipals.set(request,principal);
         }
@@ -1069,7 +1084,8 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
       }
       if (method === "POST" && url.pathname === "/v1/auth/refresh") {
         // A service identity renews through Oathweave; it never becomes a HiveMem bearer token.
-        if (principal.rawClaims.credential === OATHWEAVE_SERVICE_CREDENTIAL) throw new AuthError(403, "Service identities renew through Oathweave");
+        if (principal.rawClaims.credential === OATHWEAVE_SERVICE_CREDENTIAL ||
+            principal.rawClaims.credential === LINKED_OPERATOR_CREDENTIAL) throw new AuthError(403, "Oathweave identities renew through Oathweave");
         const now = Math.floor(Date.now() / 1000);
         const parentExp = typeof principal.rawClaims.exp === "number" ? principal.rawClaims.exp : now;
         const exp = Math.min(parentExp, now + 3600);

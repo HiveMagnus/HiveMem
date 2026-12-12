@@ -22,7 +22,7 @@ services:
 
   hivemem:
     # The release image, built from this checkout's root Dockerfile. Set HIVEMEM_IMAGE to run a
-    # published release instead, for example ghcr.io/cheftaco/hivemem:<version>.
+    # published release instead, for example ghcr.io/hivemagnus/hivemem:<version>.
     build:
       context: ..
       dockerfile: Dockerfile

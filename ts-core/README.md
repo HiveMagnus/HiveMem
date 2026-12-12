@@ -10,7 +10,7 @@ This directory is the server. Clients use the REST API directly or the
 [`@hivemagnus/hivemem-sdk`](https://www.npmjs.com/package/@hivemagnus/hivemem-sdk) TypeScript SDK.
 
 > **How it is released.** Since 1.3, HiveMem ships only as the container image
-> `ghcr.io/cheftaco/hivemem`, normally installed with the rest of the suite by `hive.sh`, the
+> `ghcr.io/hivemagnus/hivemem`, normally installed with the rest of the suite by `hive.sh`, the
 > [Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite). It is not
 > published on npm: `npm install` and `npx` for `@hivemagnus/hivemem-server`, this package's
 > name, resolve to 1.2.2, the legacy line from the Hive repository. The

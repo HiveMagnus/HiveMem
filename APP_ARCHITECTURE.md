@@ -5,7 +5,7 @@ plugin and HiveXUI, the suite UI. It is one strict TypeScript process in [`ts-co
 (Node.js 24 or 26) that keeps its data in Qdrant. The former Python/FastAPI service has been
 removed; Python remains only in the SDK and the Hermes plugin.
 
-Releases ship as the container image `ghcr.io/cheftaco/hivemem`, normally installed and
+Releases ship as the container image `ghcr.io/hivemagnus/hivemem`, normally installed and
 wired up by the Hive suite controller, `hive.sh`. HiveMem has no dashboard of its own: in the
 suite, HiveXUI is its browser UI and calls the same REST API as every other client.
 

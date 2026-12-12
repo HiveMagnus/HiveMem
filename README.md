@@ -45,8 +45,8 @@ is no `latest` tag), and its [GitHub release](https://github.com/HiveMagnus/Hive
 records the image digest.
 
 **With the Hive suite.** HiveMem is normally installed by `hive.sh`, the
-[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite), in both the
-`core` and `full` profiles. The controller pins the image by digest from a signed release
+[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite), on each Agent server
+(in a Hive 3 suite, in both the `core` and `full` profiles). The controller pins the image by digest from a signed release
 manifest, writes its configuration and secrets, and runs its private Qdrant. The HiveMem version
 a suite release installs is the one in its signed release manifest; see the
 [current Hive release](https://github.com/HiveMagnus/Hive/releases).

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The README's standalone example runs Qdrant from `ghcr.io/hivemagnus/hive-qdrant:1.18.3-4`, the
+  image Hive pins, and the docs name the published HiveMem image, `ghcr.io/hivemagnus/hivemem`.
+  The `test:webhook-worker` drill is documented with the image it uses, `qdrant/qdrant:v1.18.1`.
+
 ## [1.16.0] - 2026-12-11
 
 - A linked Agent server creates a local operator record for an assigned Ops user on first use.

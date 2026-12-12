@@ -4,7 +4,7 @@ HiveMem is the long-term memory server of the Hive:Magnus suite: a strict TypeSc
 (`ts-core/`) backed by Qdrant, with workspaces, sessions, a knowledge graph, a reasoning queue,
 webhooks and per-account permissions, plus Python and TypeScript SDKs and a Hermes Agent plugin.
 It runs on its own or inside a Hive suite installation and ships as the container image
-`ghcr.io/cheftaco/hivemem`. This public Apache-2.0 product was extracted from Hive: preserve
+`ghcr.io/hivemagnus/hivemem`. This public Apache-2.0 product was extracted from Hive: preserve
 LICENSE, NOTICE, provenance.json and the immutable database migration history.
 
 ## Privacy

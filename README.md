@@ -39,14 +39,14 @@ The production runtime is the strict TypeScript core in [`ts-core/`](ts-core), b
 
 ## Install
 
-Since 1.3, HiveMem ships only as a container image, `ghcr.io/cheftaco/hivemem`, for `linux/amd64`
+Since 1.3, HiveMem ships only as a container image, `ghcr.io/hivemagnus/hivemem`, for `linux/amd64`
 and `linux/arm64`. Each release is tagged with its exact version (for example `1.16.0`; there
 is no `latest` tag), and its [GitHub release](https://github.com/HiveMagnus/HiveMem/releases)
 records the image digest.
 
 **With the Hive suite.** HiveMem is normally installed by `hive.sh`, the
-[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite), in both the
-`core` and `full` profiles. The controller pins the image by digest from a signed release
+[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite), on each Agent server
+(in a Hive 3 suite, in both the `core` and `full` profiles). The controller pins the image by digest from a signed release
 manifest, writes its configuration and secrets, and runs its private Qdrant. The HiveMem version
 a suite release installs is the one in its signed release manifest; see the
 [current Hive release](https://github.com/HiveMagnus/Hive/releases).
@@ -74,7 +74,7 @@ EOF
 
 docker network create hivemem
 docker run -d --name hivemem-qdrant --network hivemem -v hivemem-qdrant:/qdrant/storage \
-  ghcr.io/cheftaco/hive-qdrant:1.18.3-3
+  ghcr.io/hivemagnus/hive-qdrant:1.18.3-4
 
 docker run --rm --network hivemem --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.16.0 check
 docker run -d --name hivemem --network hivemem -p 127.0.0.1:18790:18790 \
@@ -154,7 +154,7 @@ merges an old identity into an agent a fleet manager enrolled and renewed, with 
 move, and checks that the agent's tokens and its renewal still work. CI runs it.
 
 The optional `test:webhook-worker` drill requires Docker, OpenSSL, the locally
-available `ghcr.io/cheftaco/hive-qdrant:1.18.3-3` image and a completed build. Run it with
+available `qdrant/qdrant:v1.18.1` image and a completed build. Run it with
 `HIVEMEM_WEBHOOK_TEST_CONFIRM=isolated-synthetic-installation npm run test:webhook-worker`.
 It creates its own temporary native CLI profile, scoped API identity, Qdrant
 container and HTTPS receiver. Only that isolated profile allows the exact

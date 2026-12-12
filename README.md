@@ -1,24 +1,23 @@
 # HiveMem
 
-HiveMem stores, retrieves and consolidates long-term memory for agents, with workspaces, sessions, a knowledge graph and per-account permissions.
+HiveMem helps agent developers store, search and share long-term memories across sessions.
 
-It is one product in the [Hive:Magnus](https://github.com/HiveMagnus/Hive) suite, and it also runs on its own. The [Hive installer](https://github.com/HiveMagnus/Hive#readme) deploys tested combinations of the suite's products.
+![Memory search and stored records in the Agent console](https://hivemagnus.com/captures/memories.webp)
 
-This project was extracted from Hive with its migration history and client protocols intact. `provenance.json` records the source revision and original file hashes.
+**Try it on its own.** [Start Qdrant and prepare the environment file](#install), then run the memory service.
 
-```text
-                    ___
-                ___/   \___
-            ___/   \___/   \___
-           /   \___/   \___/   \
-           \___/   \___/   \___/   HiveMem
-           /   \___/   \___/   \
-           \___/   \___/   \___/
-               \___/   \___/
-                   \___/
+```sh
+docker run -d --name hivemem --network hivemem -p 127.0.0.1:18790:18790 \
+  -v hivemem-data:/data --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.16.0
 ```
 
-HiveMem is the shared long-term memory layer for autonomous agents, IDE tools, CLIs, and runtime integrations. Instead of making every client reinvent embeddings, retrieval, deduplication, provenance, and access control, HiveMem gives them one secure, server-side system for remembering facts, preferences, incidents, and derived conclusions.
+**In Hive 4.** Each Agent server stores its own memories. Ops manages sign-in.
+
+[Hive:Magnus](https://hivemagnus.com/) · [HiveMem guide](https://hivemagnus.com/guides/hivemem.md)
+
+## Runtime
+
+This project was extracted from Hive with its migration history and client protocols intact. `provenance.json` records the source revision and original file hashes.
 
 The production runtime is the strict TypeScript core in [`ts-core/`](ts-core), backed by Qdrant — it stores, retrieves, and deduplicates episodic, semantic, and procedural memories, plus an agent's self-knowledge and developmental records, across agents with provenance tracking, scope isolation, and server-side embedding. The old FastAPI/Python service has been removed; Python remains only for SDK/plugin tooling.
 

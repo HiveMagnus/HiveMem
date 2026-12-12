@@ -59,6 +59,15 @@ After a route or schema change, run `npm run generate:openapi` and commit the sn
 `pytest hermes-plugin/tests`, and the Docker-based `npm run test:webhook-worker` and
 `npm run test:agent-rename` (see README; CI runs the second).
 
+## Stable release policy
+
+- Batch routine fixes into weekly patches and features into monthly minor releases.
+  Skip empty releases. Follow SemVer for breaking changes.
+- Expedite critical security fixes and repairs for broken installation or authentication.
+  Keep all required reviews, tests, signatures and publishing approvals.
+- Merge documentation and housekeeping to `main` without cutting a release.
+- Test exact `main` commits privately without public tags or publication. Never move release tags.
+
 ## Conventions
 
 - Strict TypeScript and runtime validation at API boundaries. Security behaviour needs a

@@ -173,6 +173,11 @@ service tokens holding the permission **`hivemem:audit:read`** (link the service
 `audit:read` scope). See [HIVEMEM_API.md](HIVEMEM_API.md#suite-audit-export) and
 [docs/OATHWEAVE.md](docs/OATHWEAVE.md#audit-export-collectors).
 
+## Community
+
+Ask usage questions and share examples in [Hive Discussions](https://github.com/HiveMagnus/Hive/discussions).
+For a reproducible bug, [open an issue in HiveMem](https://github.com/HiveMagnus/HiveMem/issues/new/choose).
+
 ## Contributing
 
 If you'd like to improve HiveMem, start with [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, test commands, and pull request guidance.

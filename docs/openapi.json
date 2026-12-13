@@ -3873,6 +3873,105 @@
         ],
         "type": "object"
       },
+      "PreferenceMetadata": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "preference_lineage_v1": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "preference_owner_v1": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "preference_revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "preference_state_v1": {
+            "enum": [
+              "confirmed",
+              "tentative",
+              "disputed",
+              "withdrawn"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "preference_owner_v1",
+          "preference_lineage_v1",
+          "preference_revision"
+        ],
+        "type": "object"
+      },
+      "PreferenceReconciliation": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "lineage": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "suppress",
+              "restart",
+              "erase"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "owner",
+          "lineage",
+          "revision",
+          "supersedes",
+          "pending",
+          "mode"
+        ],
+        "type": "object"
+      },
       "Session": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -6774,7 +6873,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Create memory"
+        "summary": "Create memory. For private episodic preference writes use PreferenceMetadata and a verified predecessor"
       }
     },
     "/v1/memories/{id}": {
@@ -7107,6 +7206,47 @@
           }
         ],
         "summary": "Enqueue a durable consolidation operation"
+      }
+    },
+    "/v1/memories/preferences/reconcile": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferenceReconciliation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecord"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission or workspace membership required"
+          },
+          "409": {
+            "description": "Archived workspace IDs are reserved"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Suppress an exact private preference slot or start after proven termination"
       }
     },
     "/v1/memories/search": {

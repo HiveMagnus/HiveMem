@@ -1,3 +1,4 @@
+import { preferenceReconciliation } from "./preference-contract.js";
 import { requestFingerprint } from "./idempotency.js";
 import { semanticConfig, SemanticIndex } from "./semantic-index.js";
 import { MULTIMODAL_REFERENCE_METADATA_MAX_BYTES, principalQuotasFromEnv, QuotaExceededError, type PrincipalQuotas } from './quotas.js';
@@ -200,6 +201,15 @@ function decodeConclusionCursor(cursor: string, scope: string): ConclusionCursor
   } catch {
     throw new ValidationError("Invalid or mismatched conclusion cursor");
   }
+}
+
+function preferenceSlot(owner: string, workspace: string, lineage: string, parent: string | null): string {
+  const hash = requestFingerprint("preference", "v1", "", [owner, workspace, lineage, parent]);
+  return [hash.slice(0, 8), hash.slice(8, 12), "8" + hash.slice(13, 16), "8" + hash.slice(17, 20), hash.slice(20, 32)].join("-");
+}
+
+function marker(m: MemoryRecord): boolean {
+  return m.metadata.preference_state_v1 !== undefined && m.metadata.preference_state_v1 !== "confirmed";
 }
 
 function memoryCurrent(memory: MemoryRecord, at = Date.now()): boolean {
@@ -1387,12 +1397,67 @@ export class InMemoryHiveMemStore {
     return this.storeNewMemory(principal, body, {});
   }
 
+  /** Resolve only the exact parent and optional unacknowledged successor.
+   * No await between checking a slot and occupying it. No historical content leaves this path. */
+  reconcilePreference(principal: AuthPrincipal, body: unknown): MemoryRecord {
+    const parsed = preferenceReconciliation.safeParse(body);
+    if (!parsed.success) throw new ValidationError("Invalid preference reconciliation");
+    const { workspace_id, owner, lineage, revision, pending, supersedes, mode } = parsed.data;
+    if (owner !== principal.agentId) throw new ForbiddenError("Preference owner mismatch");
+    this.assertWorkspacePermission(principal, workspace_id, "read");
+    this.assertWorkspacePermission(principal, workspace_id, "write");
+    if (this.persistence?.kind !== "qdrant") throw new ConflictError("Durable preference storage unavailable");
+    if (pending === revision) throw new ValidationError("Boundary must have a fresh revision");
+    let parent = supersedes;
+    if (pending) {
+      const slot = preferenceSlot(owner, workspace_id, lineage, supersedes);
+      const existing = this.memories.get(slot);
+      const fence = this.operations.get("preference-closed:" + slot);
+      const occupied = existing?.metadata.preference_revision ?? fence?.revision;
+      if (occupied === pending) parent = slot;
+      else if (occupied !== undefined && occupied !== revision)
+        throw new ConflictError("Another writer owns this successor");
+    }
+    let closed: string | undefined;
+    if (parent !== null) {
+      const prior = this.memories.get(parent);
+      const fence = this.operations.get("preference-closed:" + parent);
+      if (prior) {
+        if (prior.agent_id !== owner || prior.workspace_id !== workspace_id || prior.scope !== "private" ||
+            prior.metadata.preference_lineage_v1 !== lineage || !canRead(prior, principal))
+          throw new NotFoundError("Memory not found");
+        if (prior.deleted_at || (prior.expires_at && Date.parse(prior.expires_at) <= Date.now())) closed = parent;
+      } else if (fence?.owner === owner && fence.workspace_id === workspace_id && fence.lineage === lineage) {
+        closed = parent;
+      } else throw new NotFoundError("Memory not found");
+    }
+    if (mode === "restart" && !closed) throw new ConflictError("No verified termination");
+    const boundary = this.storeNewMemory(principal, {
+      workspace_id, type: "episodic", scope: "private", supersedes: parent, content: "[preference withdrawn]",
+      metadata: { preference_owner_v1: owner, preference_lineage_v1: lineage,
+        preference_revision: revision, preference_state_v1: "withdrawn" }
+    }, { preference_reconciliation_v1: mode }, closed);
+    if (mode === "erase") {
+      // Only this private chain, never sibling fields or the boundary itself.
+      const now = nowIso();
+      for (const [id, memory] of this.memories) {
+        if (id !== boundary.id && memory.agent_id === owner && memory.workspace_id === workspace_id &&
+            memory.scope === "private" && memory.metadata.preference_lineage_v1 === lineage && !memory.deleted_at) {
+          this.memories.set(id, { ...memory, deleted_at: now, updated_at: now });
+          this.invalidateDerived(id);
+        }
+      }
+      this.queuePersistence();
+    }
+    return boundary;
+  }
+
   /** `serverMetadata` holds the server-owned keys of a record a server pipeline writes. */
-  private storeNewMemory(principal: AuthPrincipal, body: unknown, serverMetadata: JsonObject): MemoryRecord {
+  private storeNewMemory(principal: AuthPrincipal, body: unknown, serverMetadata: JsonObject, closedParent?: string): MemoryRecord {
     this.ensureAgent(principal.agentId);
     const { confidence_reason: confidenceReason, ...parsed } = parseMemoryCreate(body);
     assertNoServerOwnedMetadata(parsed.metadata);
-    if (parsed.metadata?.preference_fingerprint_v1 !== undefined) throw new ValidationError("Reserved preference metadata");
+    if (parsed.metadata?.preference_fingerprint_v1 !== undefined || parsed.metadata?.preference_reconciliation_v1 !== undefined) throw new ValidationError("Reserved preference metadata");
     this.assertWorkspacePermission(principal, parsed.workspace_id ?? "default", "write");
     const timestamp = nowIso();
     // An opt-in preference lineage uses one durable slot per predecessor. The ordinary
@@ -1414,20 +1479,21 @@ export class InMemoryHiveMemStore {
       if (parsed.type !== "episodic" || parsed.scope !== "private" || typeof lineage !== "string" ||
           !/^[a-f0-9]{64}$/.test(lineage) || typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision))
         throw new ValidationError("Expected private episodic preference with lineage and revision digests");
-      const hash = requestFingerprint("preference", "v1", "", [principal.agentId, parsed.workspace_id, lineage, parsed.supersedes]);
-      preferenceId = [hash.slice(0, 8), hash.slice(8, 12), "8" + hash.slice(13, 16), "8" + hash.slice(17, 20), hash.slice(20, 32)].join("-");
+      preferenceId = preferenceSlot(principal.agentId, parsed.workspace_id ?? "default", lineage, parsed.supersedes ?? null);
+      if (this.operations.has("preference-closed:" + preferenceId)) throw new ConflictError("Preference slot retired");
       const fingerprint = requestFingerprint("preference", "body", "", { parsed, confidenceReason });
       if (this.memories.has(preferenceId)) {
         const prior = this.getMemory(principal, preferenceId);
         if (prior.agent_id !== principal.agentId || prior.workspace_id !== parsed.workspace_id || prior.scope !== "private" ||
             prior.metadata.preference_lineage_v1 !== lineage || prior.metadata.preference_revision !== revision ||
+            prior.metadata.preference_reconciliation_v1 !== serverMetadata.preference_reconciliation_v1 ||
             prior.metadata.preference_fingerprint_v1 !== fingerprint || prior.content !== parsed.content)
           throw new ConflictError("Preference parent already has a different successor");
         return prior;
       }
       serverMetadata = { ...serverMetadata, preference_fingerprint_v1: fingerprint };
     }
-    const superseded = parsed.supersedes ? this.getMemory(principal, parsed.supersedes) : null;
+    const superseded = parsed.supersedes && parsed.supersedes !== closedParent ? this.getMemory(principal, parsed.supersedes) : null;
     if (superseded) {
       assertCanWrite(superseded, principal);
       if (lineage !== superseded.metadata.preference_lineage_v1 ||
@@ -1614,9 +1680,15 @@ export class InMemoryHiveMemStore {
   getMemory(principal: AuthPrincipal, id: string, includeHistory = false): MemoryRecord {
     const memory = this.memories.get(id);
     const expired = Boolean(memory?.expires_at && Date.parse(memory.expires_at) <= Date.now());
-    const visible = memory && !memory.deleted_at && !expired && (includeHistory || this.currentMemory(memory)) && canRead(memory, principal);
+    const visible = memory && !memory.deleted_at && !expired && (includeHistory || this.currentMemoryAt(memory, Date.now())) && canRead(memory, principal);
     if (!memory || !visible) throw new NotFoundError("Memory not found");
     this.assertWorkspacePermission(principal, memory.workspace_id, "read");
+    return memory;
+  }
+
+  dashboardMemory(principal: AuthPrincipal, id: string): MemoryRecord {
+    const memory = this.getMemory(principal, id);
+    if (marker(memory)) throw new NotFoundError("Memory not found");
     return memory;
   }
 
@@ -1673,6 +1745,7 @@ export class InMemoryHiveMemStore {
     const agentId = parseAgentIdFilter(params.get("agent_id"), "agent_id");
     const memories = [...this.memories.values()]
       .filter((memory) => canRead(memory, principal))
+      .filter((memory) => !marker(memory))
       .filter((memory) => includeDeleted ? isAdmin(principal) : this.currentMemory(memory))
       .filter((memory) => workspaceId === "*" || memory.workspace_id === workspaceId)
       .filter((memory) => !sessionId || memory.session_id === sessionId)
@@ -1986,6 +2059,7 @@ export class InMemoryHiveMemStore {
     const limit = clampLimit(Number.parseInt(params.get("limit") ?? "40", 10) || 40, 40, 120);
     // History adds superseded versions, never deleted or expired ones (as getMemory does).
     const readable = [...this.memories.values()]
+      .filter((memory) => !marker(memory))
       .filter((memory) => includeHistory ? !memory.deleted_at && !(memory.expires_at && Date.parse(memory.expires_at) <= Date.now()) : this.currentMemory(memory))
       .filter((memory) => canRead(memory, principal))
       .filter((memory) => workspaceId === "*" || memory.workspace_id === workspaceId)
@@ -3121,7 +3195,9 @@ export class InMemoryHiveMemStore {
   }
 
   capabilities(): Record<string, string> {
-    return { preference_states: "v1", preference_revisions: "private-v1", storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "unavailable", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
+    const durable: Record<string, string> = this.persistence?.kind === "qdrant" && !this.persistenceError
+      ? { preference_states: "v1", preference_revisions: "private-v1", preference_reconciliation: "v1" } : {};
+    return { ...durable, storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "unavailable", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
   }
 
   tokenInventory(principal: AuthPrincipal): never {
@@ -3164,7 +3240,7 @@ export class InMemoryHiveMemStore {
   }
 
   private currentMemory(memory: MemoryRecord, seen = new Set<string>()): boolean {
-    return this.currentMemoryAt(memory, Date.now(), seen);
+    return !marker(memory) && this.currentMemoryAt(memory, Date.now(), seen);
   }
 
   private currentMemoryAt(memory: MemoryRecord, at: number, seen = new Set<string>()): boolean {
@@ -3186,7 +3262,17 @@ export class InMemoryHiveMemStore {
     this.assertWorkspacePermission(principal, workspaceId, "admin");
     const dryRun = optionalBoolean(raw.dry_run, "dry_run") ?? true;
     const candidates = [...this.memories.values()].filter((memory) => Boolean(memory.deleted_at) && memory.workspace_id === workspaceId).slice(0, clampLimit(optionalNumber(raw.limit, "limit"), 100, 500));
-    if (!dryRun) for (const memory of candidates) { this.invalidateDerived(memory.id); this.memories.delete(memory.id); this.recordOperation("tombstone", principal, { memory_id: memory.id, workspace_id: workspaceId }); }
+    if (!dryRun) for (const memory of candidates) {
+      this.invalidateDerived(memory.id);
+      if (memory.metadata.preference_lineage_v1) {
+        const id = "preference-closed:" + memory.id;
+        this.operations.set(id, { id, kind: "preference-closed", workspace_id: memory.workspace_id,
+          owner: memory.agent_id, lineage: memory.metadata.preference_lineage_v1,
+          revision: memory.metadata.preference_revision!, created_at: nowIso() });
+      }
+      this.memories.delete(memory.id);
+      this.recordOperation("tombstone", principal, { memory_id: memory.id, workspace_id: workspaceId });
+    }
     return { dry_run: dryRun, matched: candidates.length, purged: dryRun ? 0 : candidates.length, workspace_id: workspaceId };
   }
 

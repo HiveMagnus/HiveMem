@@ -355,7 +355,7 @@ test("private preference projection checks current owner and reuses a stable key
   let record;
   let actor = "sample";
   const client = new HiveMem({ workspaceId:"example", token:"fixture-token", fetchImpl: async (_url,init)=>{
-    if(String(_url).endsWith("/v1/capabilities")) return Response.json({preference_revisions:"private-v1"});
+    if(String(_url).endsWith("/v1/capabilities")) return Response.json({storage:"qdrant",preference_revisions:"private-v1"});
     if(init.method==="POST"){
       keys.push(init.headers.get("idempotency-key"));
       record={...JSON.parse(init.body),id:"revision",agent_id:"sample"};
@@ -381,7 +381,7 @@ test("preference projection refuses a legacy server before transmitting the body
 test("unsettled preference is a marker and a stale revision cannot be reused", async () => {
   let saved;
   const client = new HiveMem({workspaceId:"lab",token:"fixture-token",fetchImpl:async(url,init)=>{
-    if(String(url).endsWith('/v1/capabilities'))return Response.json({preference_states:'v1',preference_revisions:'private-v1'});
+    if(String(url).endsWith('/v1/capabilities'))return Response.json({storage:"qdrant",preference_states:'v1',preference_revisions:'private-v1'});
     if(init.method==='POST'){
       assert.ok(!init.body.includes('undisclosed candidate'));
       saved={...JSON.parse(init.body),agent_id:'owner',id:'abc'};

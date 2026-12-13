@@ -151,13 +151,15 @@ def test_dot_segment_ids_are_refused_before_any_request(bad_id: str) -> None:
     with HiveMemClient(base_url="https://hivemem.example", token="t", transport=transport) as client:
         for name, others in methods:
             with pytest.raises(ValueError):
-                getattr(client, name)(bad_id, *(_ARGUMENTS[other] for other in others))
+                getattr(client, name)(bad_id, *(_ARGUMENTS[other] for other in others),
+                    **(dict(owner="lab", lineage="a"*64, revision="b"*64) if name=="read_preference" else {}))
 
     async def run() -> None:
         async with AsyncHiveMemClient(base_url="https://hivemem.example", token="t", transport=transport) as client:
             for name, others in _id_methods(AsyncHiveMemClient):
                 with pytest.raises(ValueError):
-                    await getattr(client, name)(bad_id, *(_ARGUMENTS[other] for other in others))
+                    await getattr(client, name)(bad_id, *(_ARGUMENTS[other] for other in others),
+                    **(dict(owner="lab", lineage="a"*64, revision="b"*64) if name=="read_preference" else {}))
 
     asyncio.run(run())
     assert seen == []

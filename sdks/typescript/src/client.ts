@@ -221,7 +221,7 @@ export class HiveMem {
     if (!["confirmed", "tentative", "disputed", "withdrawn"].includes(status)) throw new TypeError("Invalid preference status");
     const capabilities = await this.request<Record<string, unknown>>("GET", "/v1/capabilities");
     if (status !== "confirmed" && capabilities.preference_states !== "v1") throw new Error("Preference states unavailable");
-    if (capabilities.preference_revisions !== "private-v1") throw new Error("Private preference revisions unavailable");
+    if (capabilities.storage !== "qdrant" || capabilities.preference_revisions !== "private-v1") throw new Error("Private preference revisions unavailable");
     const body = {
       workspace_id: this.workspaceId, content: status === "confirmed" ? input.content : "[preference " + status + "]", type: "episodic", scope: "private",
       supersedes: input.supersedes, expires_at: input.expiresAt ?? null,
@@ -240,6 +240,31 @@ export class HiveMem {
         (current.metadata.preference_state_v1 ?? "confirmed") !== status ||
         current.supersedes !== input.supersedes || current.content !== body.content)
       throw new Error("Mismatched private preference acknowledgement");
+    return current;
+  }
+
+  /** Close the requested slot without retransmitting private content. */
+  async reconcilePreference(input: {
+    owner: string; lineage: string; revision: string; supersedes: string | null;
+    pending: string | null; mode: "suppress" | "restart" | "erase";
+  }): Promise<MemoryRecord> {
+    const {owner, lineage, revision, supersedes, pending, mode} = input;
+    if (!owner.trim() || ![lineage,revision,...(pending === null ? [] : [pending])].every(x=>typeof x === "string" && /^[a-f0-9]{64}$/.test(x)) ||
+        (!supersedes && !pending) || !["suppress","restart","erase"].includes(mode)) throw new TypeError("Invalid preference reconciliation");
+    const caps = await this.request<Record<string, unknown>>("GET", "/v1/capabilities");
+    if (caps.storage !== "qdrant" || caps.preference_reconciliation !== "v1")
+      throw new Error("Durable preference reconciliation unavailable");
+    const record = await this.request<MemoryRecord>("POST", "/v1/memories/preferences/reconcile", {
+      body: JSON.stringify({workspace_id:this.workspaceId,owner,lineage,revision,supersedes,pending,mode}),
+    });
+    if (!record?.id) throw new Error("Missing reconciliation receipt");
+    const current = await this.getMemory(record.id);
+    if (current.id !== record.id || current.agent_id !== owner || current.workspace_id !== this.workspaceId ||
+        current.scope !== "private" || current.type !== "episodic" || current.deleted_at || current.superseded_by ||
+        current.metadata?.preference_revision !== revision || current.metadata.preference_lineage_v1 !== lineage ||
+        current.metadata.preference_state_v1 !== "withdrawn" || current.content !== "[preference withdrawn]" ||
+        typeof current.metadata.preference_fingerprint_v1 !== "string")
+      throw new Error("Invalid reconciliation acknowledgement");
     return current;
   }
 

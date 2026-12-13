@@ -16,6 +16,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from hivemem_sdk import preferences
+
 from hivemem_sdk.context import ContextPackage
 from hivemem_sdk.errors import HiveMemHTTPError
 
@@ -287,6 +289,30 @@ class HiveMemClient(_BaseClient):
         params = {key: value for key, value in {"after": after, "limit": limit}.items() if value is not None}
         return self.request("GET", "/v1/audit/export", params=params)
 
+    def project_preference(self, *, owner: str, lineage: str, revision: str, content: str,
+                           supersedes: str | None, status: str = "confirmed", expires_at: str | None = None) -> dict[str, Any]:
+        body = preferences.projection(self.workspace_id, owner, lineage, revision, content, supersedes, status, expires_at)
+        preferences.check_capabilities(self.request("GET", "/v1/capabilities"), state=status)
+        result = self.request("POST", "/v1/memories", json=body, headers={"Idempotency-Key": "pref:" + revision})
+        current = self.get_memory(result["id"])
+        preferences.check(current, self.workspace_id, result["id"], owner, lineage, revision, status)
+        if current.get("supersedes") != supersedes or current.get("content") != body["content"]:
+            raise ValueError("Mismatched preference acknowledgment")
+        return current
+
+    def read_preference(self, memory_id: str, *, owner: str, lineage: str, revision: str) -> dict[str, Any]:
+        current = self.get_memory(memory_id)
+        return preferences.check(current, self.workspace_id, memory_id, owner, lineage, revision)
+
+    def reconcile_preference(self, *, owner: str, lineage: str, revision: str, supersedes: str | None,
+                             pending: str | None, mode: str) -> dict[str, Any]:
+        body = preferences.reconciliation(self.workspace_id, owner, lineage, revision, supersedes, pending, mode)
+        preferences.check_capabilities(self.request("GET", "/v1/capabilities"), reconcile=True)
+        result = self.request("POST", "/v1/memories/preferences/reconcile", json=body)
+        current = self.get_memory(result["id"])
+        preferences.check(current, self.workspace_id, result["id"], owner, lineage, revision, "withdrawn")
+        return current
+
     def create_memory(self, **body: Any) -> dict[str, Any]:
         body.setdefault("workspace_id", self.workspace_id)
         return self.request("POST", "/v1/memories", json=body)
@@ -509,6 +535,30 @@ class AsyncHiveMemClient(_BaseClient):
         """
         params = {key: value for key, value in {"after": after, "limit": limit}.items() if value is not None}
         return await self.request("GET", "/v1/audit/export", params=params)
+
+    async def project_preference(self, *, owner: str, lineage: str, revision: str, content: str,
+                           supersedes: str | None, status: str = "confirmed", expires_at: str | None = None) -> dict[str, Any]:
+        body = preferences.projection(self.workspace_id, owner, lineage, revision, content, supersedes, status, expires_at)
+        preferences.check_capabilities(await self.request("GET", "/v1/capabilities"), state=status)
+        result = await self.request("POST", "/v1/memories", json=body, headers={"Idempotency-Key": "pref:" + revision})
+        current = await self.get_memory(result["id"])
+        preferences.check(current, self.workspace_id, result["id"], owner, lineage, revision, status)
+        if current.get("supersedes") != supersedes or current.get("content") != body["content"]:
+            raise ValueError("Mismatched preference acknowledgment")
+        return current
+
+    async def read_preference(self, memory_id: str, *, owner: str, lineage: str, revision: str) -> dict[str, Any]:
+        current = await self.get_memory(memory_id)
+        return preferences.check(current, self.workspace_id, memory_id, owner, lineage, revision)
+
+    async def reconcile_preference(self, *, owner: str, lineage: str, revision: str, supersedes: str | None,
+                             pending: str | None, mode: str) -> dict[str, Any]:
+        body = preferences.reconciliation(self.workspace_id, owner, lineage, revision, supersedes, pending, mode)
+        preferences.check_capabilities(await self.request("GET", "/v1/capabilities"), reconcile=True)
+        result = await self.request("POST", "/v1/memories/preferences/reconcile", json=body)
+        current = await self.get_memory(result["id"])
+        preferences.check(current, self.workspace_id, result["id"], owner, lineage, revision, "withdrawn")
+        return current
 
     async def create_memory(self, **body: Any) -> dict[str, Any]:
         body.setdefault("workspace_id", self.workspace_id)

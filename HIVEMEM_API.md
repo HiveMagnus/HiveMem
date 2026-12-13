@@ -1724,3 +1724,37 @@ preference as permission to perform a task.
 #### Unsettled decisions
 
 Servers advertising `preference_states: "v1"` accept an optional `preference_state_v1` on a private preference revision. Omission means confirmed. Tentative, disputed and withdrawn records supersede the previous value using a value-free marker, respectively `[preference tentative]`, `[preference disputed]` or `[preference withdrawn]`. Do not include alternatives in the marker. Ordinary recall excludes these state markers. Targeted authorized reads still expose their status. A withdrawal blocks use but does not erase the original history. Use the existing deletion and retention paths for erasure.
+
+### Durable preference reconciliation
+
+The preference capabilities require healthy Qdrant storage. A volatile server does not advertise them.
+Clients require `storage=qdrant` before sending private values. Old clients may keep using ordinary
+memories. An unavailable persistence checkpoint returns an indeterminate write error and must be
+retried using the same identity.
+
+`POST /v1/memories/preferences/reconcile` requires memory read and write scopes and
+`preference_reconciliation=v1`. Supply `workspace_id`, `owner`, `lineage`, `revision` (the new
+boundary), `supersedes` (the last acknowledged ID or null), `pending` (an unacknowledged revision
+or null) and `mode`. Never send preference content to this endpoint. In `suppress` mode the slot
+is occupied by a withdrawn marker unless the pending write already committed. In that case
+the marker supersedes exactly that revision. A competing writer causes a conflict. In
+`restart` mode the store must also prove deletion or expiry. Obtain new owner permission
+before writing a new confirmed value against the returned marker. A 404 never grants permission.
+Purging a private preference retains only a closed slot identifier and ownership and revision
+references in the recovery log to block late writes. It does not retain the removed content there.
+
+| Surface | Value-free preference markers |
+| --- | --- |
+| Authorized SDK read by exact ID | Current state only, with null value for unresolved states |
+| Search, browse, session and agent lists, dashboard, ordinary workspace export | Excluded |
+| Operator recovery snapshot | Retained for lineage and replay |
+
+The TypeScript client exposes `projectPreference`, `readPreference` and `reconcilePreference`.
+Both Python clients expose `project_preference`, `read_preference` and `reconcile_preference`.
+
+The separate `erase` mode closes the same exact slot and soft-deletes earlier records
+in the authenticated private lineage. This prevents historical reads of their values.
+It does not remove host transcripts, recovery archives or the new value-free boundary.
+
+Deleted preference revisions remain excluded from historical search and context even with
+`as_of` or `include_deleted`. Ordinary non-preference time travel is unaffected.

@@ -956,12 +956,13 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         }
         const dashboardDetailId = url.pathname.endsWith("/detail") ? pathId(url.pathname.slice(0, -"/detail".length), "/dashboard/api/memories/") : undefined;
         if (dashboardDetailId && method === "GET") {
+          store.dashboardMemory(principal, dashboardDetailId);
           await sendJson(response, 200, store.describeMemory(principal, dashboardDetailId));
           return;
         }
         const dashboardMemoryId = pathId(url.pathname, "/dashboard/api/memories/");
         if (dashboardMemoryId && method === "GET") {
-          await sendJson(response, 200, store.getMemory(principal, dashboardMemoryId));
+          await sendJson(response, 200, store.dashboardMemory(principal, dashboardMemoryId));
           return;
         }
         if (dashboardMemoryId && method === "PUT") {
@@ -1448,8 +1449,22 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         return;
       }
 
+      if (method === "POST" && url.pathname === "/v1/memories/preferences/reconcile") {
+        requireScope(principal, "memories:read");
+        await sendJson(response, 200, store.reconcilePreference(principal, await readBody(request)));
+        return;
+      }
       if (method === "POST" && url.pathname === "/v1/memories") {
-        await sendJson(response, 201, store.createMemory(principal, await readBody(request)));
+        const body = await readBody(request);
+        if (body && typeof body === "object" && "metadata" in body && body.metadata &&
+            typeof body.metadata === "object" && "preference_lineage_v1" in body.metadata) {
+          requireScope(principal, "memories:read");
+          if (!store.capabilities().preference_revisions) {
+            await sendJson(response, 503, {detail:"Durable preferences unavailable"});
+            return;
+          }
+        }
+        await sendJson(response, 201, store.createMemory(principal, body));
         return;
       }
       if (method === "POST" && url.pathname === "/v1/memories/batch") {

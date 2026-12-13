@@ -1,3 +1,4 @@
+import { preferenceMetadata, preferenceReconciliation } from "./preference-contract.js";
 // Public API baseline extracted from Hive; complete schema coverage remains pending.
 import { z } from "zod";
 import { actorCredentialAssignSchema, actorCredentialOperatorSchema, actorCredentialSchema } from "./actor-credentials.js";
@@ -191,6 +192,7 @@ export const ConsolidationRequestSchema = z.object({
 });
 const browserSchemas = {
   ...memoryBrowserSchemas,
+  PreferenceMetadata: preferenceMetadata, PreferenceReconciliation: preferenceReconciliation,
   ActorCredentialRequest: actorCredentialSchema,
   ActorCredentialResult: z.object({
     ok: z.boolean(),
@@ -438,8 +440,11 @@ export function buildHiveMemOpenApiSpec(): Record<string, unknown> {
         { name: "agent_id", in: "query", schema: { type: "string", pattern: "^[a-z0-9_-]{2,32}$" } },
       ] } },
       "/v1/auth/login": { post: operation("Token compatibility login") },
+      "/v1/memories/preferences/reconcile": {
+        post: browserOperation("Suppress an exact private preference slot or start after proven termination", "MemoryRecord", "PreferenceReconciliation"),
+      },
       "/v1/memories": {
-        post: browserOperation("Create memory", "MemoryRecord", "MemoryWrite", "201"),
+        post: browserOperation("Create memory. For private episodic preference writes use PreferenceMetadata and a verified predecessor", "MemoryRecord", "MemoryWrite", "201"),
       },
       "/v1/memories/browse": {
         get: { ...browserOperation("Browse readable memories with native query filters", "MemoryBrowseResponse"), parameters: [

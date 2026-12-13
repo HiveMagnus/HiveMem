@@ -8,7 +8,7 @@ HiveMem helps agent developers store, search and share long-term memories across
 
 ```sh
 docker run -d --name hivemem --network hivemem -p 127.0.0.1:18790:18790 \
-  -v hivemem-data:/data --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.16.0
+  -v hivemem-data:/data --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.17.0
 ```
 
 **In Hive 4.** Each Agent server stores its own memories. Ops manages sign-in.
@@ -39,7 +39,7 @@ The production runtime is the strict TypeScript core in [`ts-core/`](ts-core), b
 ## Install
 
 Since 1.3, HiveMem ships only as a container image, `ghcr.io/hivemagnus/hivemem`, for `linux/amd64`
-and `linux/arm64`. Each release is tagged with its exact version (for example `1.16.0`; there
+and `linux/arm64`. Each release is tagged with its exact version (for example `1.17.0`; there
 is no `latest` tag), and its [GitHub release](https://github.com/HiveMagnus/HiveMem/releases)
 records the image digest.
 
@@ -75,13 +75,13 @@ docker network create hivemem
 docker run -d --name hivemem-qdrant --network hivemem -v hivemem-qdrant:/qdrant/storage \
   ghcr.io/hivemagnus/hive-qdrant:1.18.3-4
 
-docker run --rm --network hivemem --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.16.0 check
+docker run --rm --network hivemem --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.17.0 check
 docker run -d --name hivemem --network hivemem -p 127.0.0.1:18790:18790 \
-  -v hivemem-data:/data --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.16.0
+  -v hivemem-data:/data --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.17.0
 
 # Once it reports healthy
 curl http://127.0.0.1:18790/v1/health/ready
-docker run --rm --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.16.0 \
+docker run --rm --env-file hivemem.env ghcr.io/hivemagnus/hivemem:1.17.0 \
   issue-token --subject operator --role admin
 ```
 

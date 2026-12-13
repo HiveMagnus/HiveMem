@@ -348,3 +348,33 @@ test("HiveMem honours Retry-After up to retryMaxDelayMs", async () => {
   const delay = times[1] - times[0];
   assert.ok(delay >= 55 && delay < 1000, `delay ${delay}ms`);
 });
+
+test("private preference projection checks current owner and reuses a stable key", async () => {
+  const input = {owner: "sample", content: "synthetic", lineage:"b".repeat(64), revision:"a".repeat(64), supersedes:null};
+  const keys = [];
+  let record;
+  let actor = "sample";
+  const client = new HiveMem({ workspaceId:"example", token:"fixture-token", fetchImpl: async (_url,init)=>{
+    if(String(_url).endsWith("/v1/capabilities")) return Response.json({preference_revisions:"private-v1"});
+    if(init.method==="POST"){
+      keys.push(init.headers.get("idempotency-key"));
+      record={...JSON.parse(init.body),id:"revision",agent_id:"sample"};
+      record.metadata.preference_fingerprint_v1="a".repeat(64);
+    }
+    return Response.json({...record,agent_id:actor});
+  }});
+  assert.equal((await client.projectPreference(input)).scope,"private");
+  actor="other";
+  await assert.rejects(client.projectPreference(input),/Mismatched/);
+  assert.deepEqual(keys,["pref:"+input.revision,"pref:"+input.revision]);
+  await assert.rejects(client.projectPreference({...input,lineage:"bad"}),/Invalid/);
+});
+test("preference projection refuses a legacy server before transmitting the body", async () => {
+  const methods = [];
+  const client = new HiveMem({token:"fixture-token",fetchImpl:async (_url,init)=>{
+    methods.push(init.method);
+    return Response.json({});
+  }});
+  await assert.rejects(client.projectPreference({owner:"lab",content:"private",lineage:"a".repeat(64),revision:"b".repeat(64),supersedes:null}),/unavailable/);
+  assert.deepEqual(methods,["GET"]);
+});

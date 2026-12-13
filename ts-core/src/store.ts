@@ -1,3 +1,4 @@
+import { requestFingerprint } from "./idempotency.js";
 import { semanticConfig, SemanticIndex } from "./semantic-index.js";
 import { MULTIMODAL_REFERENCE_METADATA_MAX_BYTES, principalQuotasFromEnv, QuotaExceededError, type PrincipalQuotas } from './quotas.js';
 import { actorCredentialAssignSchema, actorCredentialDigest, actorCredentialOperator, actorCredentialSchema, actorReceiptCipher, DEFAULT_RENEWAL_GRACE_SECONDS } from './actor-credentials.js';
@@ -1391,16 +1392,44 @@ export class InMemoryHiveMemStore {
     this.ensureAgent(principal.agentId);
     const { confidence_reason: confidenceReason, ...parsed } = parseMemoryCreate(body);
     assertNoServerOwnedMetadata(parsed.metadata);
+    if (parsed.metadata?.preference_fingerprint_v1 !== undefined) throw new ValidationError("Reserved preference metadata");
     this.assertWorkspacePermission(principal, parsed.workspace_id ?? "default", "write");
     const timestamp = nowIso();
+    // An opt-in preference lineage uses one durable slot per predecessor. The ordinary
+    // HTTP replay cache is process-local and cannot resolve a lost reply after restart.
+    const lineage = parsed.metadata?.preference_lineage_v1;
+    let preferenceId: string | undefined;
+    if (lineage !== undefined) {
+      if (parsed.metadata?.preference_owner_v1 !== principal.agentId) throw new ForbiddenError("Preference owner mismatch");
+      const revision = parsed.metadata?.preference_revision;
+      if (parsed.type !== "episodic" || parsed.scope !== "private" || typeof lineage !== "string" ||
+          !/^[a-f0-9]{64}$/.test(lineage) || typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision))
+        throw new ValidationError("Expected private episodic preference with lineage and revision digests");
+      const hash = requestFingerprint("preference", "v1", "", [principal.agentId, parsed.workspace_id, lineage, parsed.supersedes]);
+      preferenceId = [hash.slice(0, 8), hash.slice(8, 12), "8" + hash.slice(13, 16), "8" + hash.slice(17, 20), hash.slice(20, 32)].join("-");
+      const fingerprint = requestFingerprint("preference", "body", "", { parsed, confidenceReason });
+      if (this.memories.has(preferenceId)) {
+        const prior = this.getMemory(principal, preferenceId);
+        if (prior.agent_id !== principal.agentId || prior.workspace_id !== parsed.workspace_id || prior.scope !== "private" ||
+            prior.metadata.preference_lineage_v1 !== lineage || prior.metadata.preference_revision !== revision ||
+            prior.metadata.preference_fingerprint_v1 !== fingerprint || prior.content !== parsed.content)
+          throw new ConflictError("Preference parent already has a different successor");
+        return prior;
+      }
+      serverMetadata = { ...serverMetadata, preference_fingerprint_v1: fingerprint };
+    }
     const superseded = parsed.supersedes ? this.getMemory(principal, parsed.supersedes) : null;
     if (superseded) {
       assertCanWrite(superseded, principal);
+      if (lineage !== superseded.metadata.preference_lineage_v1 ||
+          (lineage !== undefined && (superseded.agent_id !== principal.agentId || superseded.scope !== "private" ||
+          superseded.metadata.preference_revision === parsed.metadata?.preference_revision)))
+        throw new ConflictError("Invalid preference predecessor");
       if (superseded.workspace_id !== (parsed.workspace_id ?? "default")) throw new ValidationError("supersedes must reference a memory in the same workspace");
     }
     const record: MemoryRecord = {
       ...parsed,
-      id: randomUUID(),
+      id: preferenceId ?? randomUUID(),
       agent_id: principal.agentId,
       source: parsed.source ?? "conversation",
       confidence: parsed.confidence ?? 0.8,
@@ -1486,6 +1515,7 @@ export class InMemoryHiveMemStore {
     // for the caller's corrected retry to duplicate.
     for (const memory of raw.memories) {
       const parsed = parseMemoryCreate(memory);
+      if (parsed.metadata?.preference_lineage_v1 !== undefined || parsed.metadata?.preference_fingerprint_v1 !== undefined) throw new ValidationError("Submit preference revisions individually");
       assertNoServerOwnedMetadata(parsed.metadata);
       this.assertWorkspacePermission(principal, parsed.workspace_id ?? "default", "write");
     }
@@ -1589,6 +1619,9 @@ export class InMemoryHiveMemStore {
     // moving it needs write access to (and a token that permits) the destination workspace.
     this.assertWorkspacePermission(principal, memory.workspace_id, "write");
     if (update.workspace_id !== undefined && update.workspace_id !== memory.workspace_id) this.assertWorkspacePermission(principal, update.workspace_id, "write");
+    if (memory.metadata.preference_lineage_v1 !== undefined || update.metadata?.preference_lineage_v1 !== undefined ||
+        update.metadata?.preference_fingerprint_v1 !== undefined)
+      throw new ConflictError("Preference revisions cannot be edited in place");
     // A replacement may repeat or drop a server-owned key, never set or change one.
     if (update.metadata) for (const key of SERVER_OWNED_MEMORY_METADATA)
       if (Object.hasOwn(update.metadata, key) && !isDeepStrictEqual(update.metadata[key], memory.metadata[key])) throw new ValidationError(`metadata.${key} is set by the server and cannot be changed`);
@@ -3077,7 +3110,7 @@ export class InMemoryHiveMemStore {
   }
 
   capabilities(): Record<string, string> {
-    return { storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "unavailable", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
+    return { preference_revisions: "private-v1", storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "unavailable", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
   }
 
   tokenInventory(principal: AuthPrincipal): never {

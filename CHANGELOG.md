@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-13
+
+- Add optional private preference revisions with durable replay protection and a single successor per parent on the authoritative writer.
+
 - The README's standalone example runs Qdrant from `ghcr.io/hivemagnus/hive-qdrant:1.18.3-4`, the
   image Hive pins, and the docs name the published HiveMem image, `ghcr.io/hivemagnus/hivemem`.
   The `test:webhook-worker` drill is documented with the image it uses, `qdrant/qdrant:v1.18.1`.

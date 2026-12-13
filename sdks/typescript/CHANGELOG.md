@@ -4,6 +4,10 @@ All notable changes to `@hivemagnus/hivemem-sdk`.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-13
+
+- Read an authorized current preference and publish value-free state markers.
+
 ## [1.5.0] - 2026-12-13
 
 ### Added

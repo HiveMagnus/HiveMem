@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-13
+
+- Track private preference states and exclude unresolved markers from search.
+
 ## [1.17.0] - 2026-12-13
 
 - Add optional private preference revisions with durable replay protection and a single successor per parent on the authoritative writer.

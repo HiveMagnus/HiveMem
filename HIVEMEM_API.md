@@ -1720,3 +1720,7 @@ assume a single authoritative store and retained revision records. They do not p
 distributed compare-and-swap between independent servers. Preserve retention and deletion
 policy in the application, including after backup restoration. Never reinterpret a stored
 preference as permission to perform a task.
+
+#### Unsettled decisions
+
+Servers advertising `preference_states: "v1"` accept an optional `preference_state_v1` on a private preference revision. Omission means confirmed. Tentative, disputed and withdrawn records supersede the previous value using a value-free marker, respectively `[preference tentative]`, `[preference disputed]` or `[preference withdrawn]`. Do not include alternatives in the marker. Ordinary recall excludes these state markers. Targeted authorized reads still expose their status. A withdrawal blocks use but does not erase the original history. Use the existing deletion and retention paths for erasure.

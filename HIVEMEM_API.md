@@ -1690,3 +1690,33 @@ Archived workspace IDs cannot be reused. `POST /v1/workspaces/:id/restore` requi
 `workspaces:write` and workspace ownership (or product administrator authority),
 retaining the workspace identity, members, policy and memories. Workspace administrators
 cannot grant themselves ownership. OpenAPI includes the owned browser contracts.
+
+### Private preference revisions
+
+`GET /v1/capabilities` advertises `preference_revisions: "private-v1"` on supporting servers.
+Use a single `POST /v1/memories` with private scope, episodic type, and the following
+metadata. The TypeScript SDK exposes this operation as `projectPreference`.
+
+| Metadata key | Meaning |
+|---|---|
+| `preference_lineage_v1` | Lowercase SHA-256 digest identifying the scoped field |
+| `preference_revision` | Lowercase SHA-256 digest identifying this revision |
+| `preference_owner_v1` | Expected authenticated agent ID |
+| `preference_fingerprint_v1` | Server-generated request fingerprint, never supplied by a writer |
+
+The application manages the mapping from a field to its lineage and is responsible for
+obtaining consent and enforcing narrower user and conversation boundaries. Start with a
+null top-level `supersedes`. Subsequent writes must name the current private memory in
+the same lineage and workspace. The server derives a stable UUID from the owner,
+workspace, lineage and predecessor. Replaying the same normalized creation while that
+revision is current returns the same record after restart. A competing successor
+conflicts, and missing or noncurrent records may return 404. Ordinary HTTP idempotency
+is still process-local. The SDK performs a current read to guard against stale cached
+responses. Batch creation and in-place editing are unavailable for these revisions.
+Use DELETE for withdrawal. A new decision reversing an earlier one is a new successor.
+
+Use the supported single-writer deployment with persistent storage. These guarantees
+assume a single authoritative store and retained revision records. They do not provide
+distributed compare-and-swap between independent servers. Preserve retention and deletion
+policy in the application, including after backup restoration. Never reinterpret a stored
+preference as permission to perform a task.

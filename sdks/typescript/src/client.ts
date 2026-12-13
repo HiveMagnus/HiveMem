@@ -209,6 +209,35 @@ export class HiveMem {
     return this.request("POST", "/v1/memories", { body: JSON.stringify({ workspace_id: this.workspaceId, ...body }) });
   }
 
+  /** Private, idempotent field revision. The server must support durable preference slots. */
+  async projectPreference(input: {
+    owner: string; lineage: string; revision: string; content: string; supersedes: string | null; expiresAt?: string;
+  }): Promise<MemoryRecord> {
+    if (![input.lineage, input.revision].every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) ||
+        !input.owner.trim() || !input.content.trim() || (input.supersedes !== null && !input.supersedes.trim()))
+      throw new TypeError("Invalid preference revision");
+    const capabilities = await this.request<Record<string, unknown>>("GET", "/v1/capabilities");
+    if (capabilities.preference_revisions !== "private-v1") throw new Error("Private preference revisions unavailable");
+    const body = {
+      workspace_id: this.workspaceId, content: input.content, type: "episodic", scope: "private",
+      supersedes: input.supersedes, expires_at: input.expiresAt ?? null,
+      metadata: { preference_owner_v1: input.owner, preference_lineage_v1: input.lineage, preference_revision: input.revision },
+    };
+    const record = await this.request<MemoryRecord>("POST", "/v1/memories", {
+      body: JSON.stringify(body), headers: { "Idempotency-Key": "pref:" + input.revision },
+    });
+    if (!record?.id || typeof record.metadata?.preference_fingerprint_v1 !== "string")
+      throw new Error("Missing durable preference acknowledgement");
+    // A replayed HTTP response can predate revocation, expiration or supersession.
+    const current = await this.getMemory(record.id);
+    if (current.id !== record.id || current.scope !== "private" || current.type !== "episodic" ||
+        current.workspace_id !== this.workspaceId || current.agent_id !== input.owner ||
+        current.metadata?.preference_revision !== input.revision || current.metadata?.preference_lineage_v1 !== input.lineage ||
+        current.supersedes !== input.supersedes || current.content !== input.content)
+      throw new Error("Mismatched private preference acknowledgement");
+    return current;
+  }
+
   searchMemories(query: string, body: Record<string, unknown> = {}, options: { explain?: boolean } = {}): Promise<SearchResponse> {
     return this.request("POST", "/v1/memories/search", { body: JSON.stringify({ workspace_id: this.workspaceId, ...body, query }) }, { explain: options.explain ?? false });
   }

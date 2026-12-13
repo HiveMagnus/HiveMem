@@ -146,3 +146,16 @@ Maintainers: see [RELEASING.md](https://github.com/HiveMagnus/HiveMem/blob/main/
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+### Private preference projection
+
+`client.projectPreference({ owner, lineage, revision, content, supersedes })` writes a single
+private episodic revision. Use the authenticated agent as owner, distinct lowercase SHA-256
+digests for the scoped field lineage and event revision, and the previous acknowledged
+memory ID as supersedes (null for the first write). Supply only authorized content. Optional
+`expiresAt` is an ISO timestamp. The SDK checks the server's `preference_revisions`
+capability before sending content, supplies a stable idempotency key, then checks the
+current record against the expected owner, workspace, revision, parent and content.
+Reuse precisely the same arguments after a lost reply. Resolve a conflict against the
+authorized journal before submitting a different successor. A failed read does not imply
+the write failed.

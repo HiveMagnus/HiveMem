@@ -4,7 +4,11 @@ All notable changes to `@hivemagnus/hivemem-sdk`.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-13
+
 ### Added
+
+- Add `projectPreference` for private, revision-addressed writes with capability and acknowledgement checks.
 
 - `MemoryType` includes `self_knowledge` and `developmental` (HiveMem 1.13.0 or later).
 - `MemoryRelationship` and `MemoryRelationshipType`, and `MemoryRecord.relationships` and

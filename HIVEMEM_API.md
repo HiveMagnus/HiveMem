@@ -1755,3 +1755,6 @@ Both Python clients expose `project_preference`, `read_preference` and `reconcil
 The separate `erase` mode closes the same exact slot and soft-deletes earlier records
 in the authenticated private lineage. This prevents historical reads of their values.
 It does not remove host transcripts, recovery archives or the new value-free boundary.
+
+Deleted preference revisions remain excluded from historical search and context even with
+`as_of` or `include_deleted`. Ordinary non-preference time travel is unaffected.

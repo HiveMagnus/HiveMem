@@ -107,11 +107,18 @@ test('a competing successor cannot be displaced by an interrupted writer',()=>{
 test('erasure hides historical values, is idempotent and never crosses a field',()=>{
   const s=new InMemoryHiveMemStore({persistence});
   const a=s.createMemory(owner,body('1'));
+  const as_of=a.created_at;
+  assert.ok(JSON.stringify(s.search(owner,{query:'synthetic 1',as_of},false)).includes(a.id));
   const b=s.createMemory(owner,body('2',a.id));
   const other=s.createMemory(owner,body('1',null,'b'));
   const request={workspace_id:'default',owner:owner.agentId,lineage:'a'.repeat(64),revision:'3'.repeat(64),supersedes:b.id,pending:null,mode:'erase'};
   const marker=s.reconcilePreference(owner,request);
   assert.equal(s.reconcilePreference(owner,request).id,marker.id);
   for(const id of [a.id,b.id])assert.throws(()=>s.getMemory(owner,id,true));
+  for (const flags of [{},{as_of},{include_deleted:true},{as_of,include_deleted:true}]) {
+    const results=s.search(owner,{query:'synthetic 1',...flags},false).results;
+    assert.ok(!results.some(r=>[a.id,b.id].includes(r.memory.id)));
+  }
+  assert.ok(!JSON.stringify(s.context(owner,{query:'synthetic 1',as_of})).includes(a.id));
   assert.equal(s.getMemory(owner,other.id).content,other.content);
 });

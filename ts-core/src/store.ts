@@ -208,6 +208,12 @@ function preferenceSlot(owner: string, workspace: string, lineage: string, paren
   return [hash.slice(0, 8), hash.slice(8, 12), "8" + hash.slice(13, 16), "8" + hash.slice(17, 20), hash.slice(20, 32)].join("-");
 }
 
+// Deletion of private preferences is irreversible for recall, including as-of
+// queries. Ordinary non-preference records retain their history semantics.
+function removedPreference(m: MemoryRecord): boolean {
+  return Boolean(m.deleted_at && m.metadata.preference_lineage_v1);
+}
+
 function marker(m: MemoryRecord): boolean {
   return m.metadata.preference_state_v1 !== undefined && m.metadata.preference_state_v1 !== "confirmed";
 }
@@ -1745,7 +1751,7 @@ export class InMemoryHiveMemStore {
     const agentId = parseAgentIdFilter(params.get("agent_id"), "agent_id");
     const memories = [...this.memories.values()]
       .filter((memory) => canRead(memory, principal))
-      .filter((memory) => !marker(memory))
+      .filter((memory) => !marker(memory) && !removedPreference(memory))
       .filter((memory) => includeDeleted ? isAdmin(principal) : this.currentMemory(memory))
       .filter((memory) => workspaceId === "*" || memory.workspace_id === workspaceId)
       .filter((memory) => !sessionId || memory.session_id === sessionId)
@@ -1773,7 +1779,7 @@ export class InMemoryHiveMemStore {
     const candidates = [...this.memories.values()]
       .filter((memory) => canRead(memory, principal))
       // State markers close the prior value. They are for targeted lineage reads only.
-      .filter((memory) => memory.metadata.preference_state_v1 === undefined || memory.metadata.preference_state_v1 === "confirmed")
+      .filter((memory) => !marker(memory) && !removedPreference(memory))
       .filter((memory) => request.include_deleted === true || this.currentMemoryAt(memory, asOf))
       .filter((memory) => includeSensitive || (memory.sensitivity !== "sensitive" && memory.sensitivity !== "restricted" && memory.redaction_policy !== "exclude"))
       .filter((memory) => !request.workspace_id || request.workspace_id === "*" || memory.workspace_id === request.workspace_id)
@@ -2059,7 +2065,7 @@ export class InMemoryHiveMemStore {
     const limit = clampLimit(Number.parseInt(params.get("limit") ?? "40", 10) || 40, 40, 120);
     // History adds superseded versions, never deleted or expired ones (as getMemory does).
     const readable = [...this.memories.values()]
-      .filter((memory) => !marker(memory))
+      .filter((memory) => !marker(memory) && !removedPreference(memory))
       .filter((memory) => includeHistory ? !memory.deleted_at && !(memory.expires_at && Date.parse(memory.expires_at) <= Date.now()) : this.currentMemory(memory))
       .filter((memory) => canRead(memory, principal))
       .filter((memory) => workspaceId === "*" || memory.workspace_id === workspaceId)
@@ -3244,7 +3250,7 @@ export class InMemoryHiveMemStore {
   }
 
   private currentMemoryAt(memory: MemoryRecord, at: number, seen = new Set<string>()): boolean {
-    if (!memoryCurrent(memory, at) || seen.has(memory.id)) return false;
+    if (removedPreference(memory) || !memoryCurrent(memory, at) || seen.has(memory.id)) return false;
     seen.add(memory.id);
     const sources = memory.metadata.source_memory_ids;
     return !Array.isArray(sources) || sources.every((id) => { const source = this.memories.get(String(id)); return source && this.currentMemoryAt(source, at, new Set(seen)); });

@@ -378,3 +378,19 @@ test("preference projection refuses a legacy server before transmitting the body
   await assert.rejects(client.projectPreference({owner:"lab",content:"private",lineage:"a".repeat(64),revision:"b".repeat(64),supersedes:null}),/unavailable/);
   assert.deepEqual(methods,["GET"]);
 });
+test("unsettled preference is a marker and a stale revision cannot be reused", async () => {
+  let saved;
+  const client = new HiveMem({workspaceId:"lab",token:"fixture-token",fetchImpl:async(url,init)=>{
+    if(String(url).endsWith('/v1/capabilities'))return Response.json({preference_states:'v1',preference_revisions:'private-v1'});
+    if(init.method==='POST'){
+      assert.ok(!init.body.includes('undisclosed candidate'));
+      saved={...JSON.parse(init.body),agent_id:'owner',id:'abc'};
+      saved.metadata.preference_fingerprint_v1='c'.repeat(64);
+    }
+    return Response.json(saved);
+  }});
+  const input={owner:'owner',revision:'a'.repeat(64),lineage:'b'.repeat(64),content:'undisclosed candidate',supersedes:null,status:'tentative'};
+  const {id}=await client.projectPreference(input);
+  assert.deepEqual(await client.readPreference({...input,id}),{state:'tentative',value:null});
+  await assert.rejects(client.readPreference({...input,id,revision:'d'.repeat(64)}),/stale/);
+});

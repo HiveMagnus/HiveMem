@@ -212,16 +212,20 @@ export class HiveMem {
   /** Private, idempotent field revision. The server must support durable preference slots. */
   async projectPreference(input: {
     owner: string; lineage: string; revision: string; content: string; supersedes: string | null; expiresAt?: string;
+    status?: "confirmed" | "tentative" | "disputed" | "withdrawn";
   }): Promise<MemoryRecord> {
     if (![input.lineage, input.revision].every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) ||
         !input.owner.trim() || !input.content.trim() || (input.supersedes !== null && !input.supersedes.trim()))
       throw new TypeError("Invalid preference revision");
+    const status = input.status ?? "confirmed";
+    if (!["confirmed", "tentative", "disputed", "withdrawn"].includes(status)) throw new TypeError("Invalid preference status");
     const capabilities = await this.request<Record<string, unknown>>("GET", "/v1/capabilities");
+    if (status !== "confirmed" && capabilities.preference_states !== "v1") throw new Error("Preference states unavailable");
     if (capabilities.preference_revisions !== "private-v1") throw new Error("Private preference revisions unavailable");
     const body = {
-      workspace_id: this.workspaceId, content: input.content, type: "episodic", scope: "private",
+      workspace_id: this.workspaceId, content: status === "confirmed" ? input.content : "[preference " + status + "]", type: "episodic", scope: "private",
       supersedes: input.supersedes, expires_at: input.expiresAt ?? null,
-      metadata: { preference_owner_v1: input.owner, preference_lineage_v1: input.lineage, preference_revision: input.revision },
+      metadata: { ...(status === "confirmed" ? {} : { preference_state_v1: status }), preference_owner_v1: input.owner, preference_lineage_v1: input.lineage, preference_revision: input.revision },
     };
     const record = await this.request<MemoryRecord>("POST", "/v1/memories", {
       body: JSON.stringify(body), headers: { "Idempotency-Key": "pref:" + input.revision },
@@ -233,9 +237,23 @@ export class HiveMem {
     if (current.id !== record.id || current.scope !== "private" || current.type !== "episodic" ||
         current.workspace_id !== this.workspaceId || current.agent_id !== input.owner ||
         current.metadata?.preference_revision !== input.revision || current.metadata?.preference_lineage_v1 !== input.lineage ||
-        current.supersedes !== input.supersedes || current.content !== input.content)
+        (current.metadata.preference_state_v1 ?? "confirmed") !== status ||
+        current.supersedes !== input.supersedes || current.content !== body.content)
       throw new Error("Mismatched private preference acknowledgement");
     return current;
+  }
+
+  /** Read a specific authorized head. Unsettled states never return a usable value. */
+  async readPreference(input: { id: string; owner: string; lineage: string; revision: string }) {
+    const record = await this.getMemory(input.id);
+    const state = record.metadata?.preference_state_v1 ?? "confirmed";
+    if (record.id !== input.id || record.agent_id !== input.owner || record.workspace_id !== this.workspaceId ||
+        record.type !== "episodic" || record.scope !== "private" || record.superseded_by || record.deleted_at ||
+        typeof record.metadata?.preference_fingerprint_v1 !== "string" ||
+        record.metadata.preference_lineage_v1 !== input.lineage || record.metadata.preference_revision !== input.revision ||
+        (state !== "confirmed" && state !== "tentative" && state !== "disputed" && state !== "withdrawn"))
+      throw new Error("Invalid or stale preference head");
+    return { state, value: state === "confirmed" ? record.content : null };
   }
 
   searchMemories(query: string, body: Record<string, unknown> = {}, options: { explain?: boolean } = {}): Promise<SearchResponse> {

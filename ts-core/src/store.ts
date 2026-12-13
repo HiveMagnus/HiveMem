@@ -1398,6 +1398,15 @@ export class InMemoryHiveMemStore {
     // An opt-in preference lineage uses one durable slot per predecessor. The ordinary
     // HTTP replay cache is process-local and cannot resolve a lost reply after restart.
     const lineage = parsed.metadata?.preference_lineage_v1;
+    const preferenceState = parsed.metadata?.preference_state_v1;
+    if (preferenceState !== undefined) {
+      if (lineage === undefined || typeof preferenceState !== "string" ||
+          !["confirmed", "tentative", "disputed", "withdrawn"].includes(preferenceState))
+        throw new ValidationError("Invalid preference state");
+      if (preferenceState !== "confirmed" && (parsed.content !== "[preference " + preferenceState + "]" ||
+          Object.keys(parsed.metadata ?? {}).some(key => !["preference_owner_v1", "preference_revision", "preference_lineage_v1", "preference_state_v1"].includes(key))))
+        throw new ValidationError("Unsettled preferences require a value-free state marker");
+    }
     let preferenceId: string | undefined;
     if (lineage !== undefined) {
       if (parsed.metadata?.preference_owner_v1 !== principal.agentId) throw new ForbiddenError("Preference owner mismatch");
@@ -1515,7 +1524,7 @@ export class InMemoryHiveMemStore {
     // for the caller's corrected retry to duplicate.
     for (const memory of raw.memories) {
       const parsed = parseMemoryCreate(memory);
-      if (parsed.metadata?.preference_lineage_v1 !== undefined || parsed.metadata?.preference_fingerprint_v1 !== undefined) throw new ValidationError("Submit preference revisions individually");
+      if (parsed.metadata?.preference_state_v1 !== undefined || parsed.metadata?.preference_lineage_v1 !== undefined || parsed.metadata?.preference_fingerprint_v1 !== undefined) throw new ValidationError("Submit preference revisions individually");
       assertNoServerOwnedMetadata(parsed.metadata);
       this.assertWorkspacePermission(principal, parsed.workspace_id ?? "default", "write");
     }
@@ -1619,7 +1628,7 @@ export class InMemoryHiveMemStore {
     // moving it needs write access to (and a token that permits) the destination workspace.
     this.assertWorkspacePermission(principal, memory.workspace_id, "write");
     if (update.workspace_id !== undefined && update.workspace_id !== memory.workspace_id) this.assertWorkspacePermission(principal, update.workspace_id, "write");
-    if (memory.metadata.preference_lineage_v1 !== undefined || update.metadata?.preference_lineage_v1 !== undefined ||
+    if (update.metadata?.preference_state_v1 !== undefined || memory.metadata.preference_lineage_v1 !== undefined || update.metadata?.preference_lineage_v1 !== undefined ||
         update.metadata?.preference_fingerprint_v1 !== undefined)
       throw new ConflictError("Preference revisions cannot be edited in place");
     // A replacement may repeat or drop a server-owned key, never set or change one.
@@ -1690,6 +1699,8 @@ export class InMemoryHiveMemStore {
     const filters = request.filters;
     const candidates = [...this.memories.values()]
       .filter((memory) => canRead(memory, principal))
+      // State markers close the prior value. They are for targeted lineage reads only.
+      .filter((memory) => memory.metadata.preference_state_v1 === undefined || memory.metadata.preference_state_v1 === "confirmed")
       .filter((memory) => request.include_deleted === true || this.currentMemoryAt(memory, asOf))
       .filter((memory) => includeSensitive || (memory.sensitivity !== "sensitive" && memory.sensitivity !== "restricted" && memory.redaction_policy !== "exclude"))
       .filter((memory) => !request.workspace_id || request.workspace_id === "*" || memory.workspace_id === request.workspace_id)
@@ -3110,7 +3121,7 @@ export class InMemoryHiveMemStore {
   }
 
   capabilities(): Record<string, string> {
-    return { preference_revisions: "private-v1", storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "unavailable", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
+    return { preference_states: "v1", preference_revisions: "private-v1", storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "unavailable", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
   }
 
   tokenInventory(principal: AuthPrincipal): never {

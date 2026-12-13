@@ -35,3 +35,19 @@ test('preference slots reject incompatible scope, malformed keys and partial bat
   assert.throws(()=>store.createMemories(owner,{memories:[{content:'ordinary',scope:'private',type:'episodic'},body('2')]}));
   assert.equal(store.snapshot().memories.length,0);
 });
+
+test('state markers supersede values without exposing tentative text in current recall', () => {
+  const store = new InMemoryHiveMemStore();
+  let head = store.createMemory(owner, body('1'));
+  for (const [i, status] of ['tentative', 'disputed', 'withdrawn'].entries()) {
+    const b = body(String(i + 2), head.id);
+    const metadata = { ...b.metadata, preference_state_v1: status };
+    assert.throws(() => store.createMemory(owner, { ...b, metadata }), /marker/);
+    const next = store.createMemory(owner, { ...b, metadata, content: '[preference '+status+']' });
+    assert.equal(store.getMemory(owner, next.id).metadata.preference_state_v1, status);
+    assert.throws(() => store.getMemory(owner, head.id));
+    assert.equal(store.search(owner, { query:'preference' }, false).results.length, 0);
+    head = next;
+  }
+  assert.equal(store.createMemory(owner, body('5', head.id)).supersedes, head.id);
+});

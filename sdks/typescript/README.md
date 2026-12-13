@@ -159,3 +159,9 @@ current record against the expected owner, workspace, revision, parent and conte
 Reuse precisely the same arguments after a lost reply. Resolve a conflict against the
 authorized journal before submitting a different successor. A failed read does not imply
 the write failed.
+
+To suspend a projected value, pass `status` as `tentative`, `disputed` or
+`withdrawn` to `projectPreference`. The SDK replaces content with the state
+marker and checks server support before sending. Read a specific current
+revision with `readPreference({id, owner, lineage, revision})`. A nonconfirmed
+state returns null for the value. A different head is an error.

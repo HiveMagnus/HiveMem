@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-14
+
+- Reconcile interrupted private preference writes and protect deleted and withdrawn slots. Require durable storage for private revisions and keep internal markers out of ordinary reads and exports.
+- Document the preference endpoints in OpenAPI. The Python and TypeScript SDKs at 1.7.0 support preference reconciliation and scoped reads.
+
 ## [1.18.0] - 2026-12-13
 
 - Track private preference states and exclude unresolved markers from search.

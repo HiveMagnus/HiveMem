@@ -1,0 +1,7 @@
+{
+ "name":"hivemem-engineering-adapter",
+ "private":true,
+ "type":"module",
+ "scripts":{"test":"node --test *.test.mjs"},
+ "dependencies":{"@hivemagnus/lucent":"0.6.0","@hivemagnus/emberfold":"0.11.0","zod":"4.6.7"}
+}

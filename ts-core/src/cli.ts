@@ -247,6 +247,7 @@ async function runStart(): Promise<void> {
   await store.flushPersistence();
   const handler = createHiveMemHandler({
     store,
+    ...(persistence && process.env.HIVEMEM_ENGINEERING_DIR ? {engineering:{backend:persistence,directory:process.env.HIVEMEM_ENGINEERING_DIR}} : {}),
     revocationFilePath: process.env.HIVEMEM_REVOCATION_FILE ?? `${config.storagePath}/revoked-tokens.json`,
   });
   const server: Server = config.tls

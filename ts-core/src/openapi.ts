@@ -190,7 +190,10 @@ export const ConsolidationRequestSchema = z.object({
   operation_id: z.string().min(1),
   priority: z.number().optional(),
 });
+import * as engineering from "./engineering/contract.js";
 const browserSchemas = {
+  EngineeringRead: engineering.read, EngineeringWrite: engineering.write,
+  EngineeringResult: engineering.result, EngineeringProjects: engineering.projects,
   ...memoryBrowserSchemas,
   PreferenceMetadata: preferenceMetadata, PreferenceReconciliation: preferenceReconciliation,
   ActorCredentialRequest: actorCredentialSchema,
@@ -440,6 +443,9 @@ export function buildHiveMemOpenApiSpec(): Record<string, unknown> {
         { name: "agent_id", in: "query", schema: { type: "string", pattern: "^[a-z0-9_-]{2,32}$" } },
       ] } },
       "/v1/auth/login": { post: operation("Token compatibility login") },
+      "/v1/engineering/projects": {get:browserOperation("List explicitly granted engineering projects","EngineeringProjects")},
+      "/v1/engineering/read": {post:browserOperation("Inspect, preview, view history or resume a scoped task","EngineeringResult","EngineeringRead")},
+      "/v1/engineering/write": {post:browserOperation("Record a scoped engineering revision with expected sequence and operation UUID","EngineeringResult","EngineeringWrite")},
       "/v1/memories/preferences/reconcile": {
         post: browserOperation("Suppress an exact private preference slot or start after proven termination", "MemoryRecord", "PreferenceReconciliation"),
       },

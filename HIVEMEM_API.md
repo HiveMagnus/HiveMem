@@ -1758,3 +1758,17 @@ It does not remove host transcripts, recovery archives or the new value-free bou
 
 Deleted preference revisions remain excluded from historical search and context even with
 `as_of` or `include_deleted`. Ordinary non-preference time travel is unaffected.
+
+## Engineering Memory (opt-in synthetic preview)
+
+See the [storage and authorization decision](docs/decisions/0002-engineering-memory.md) and [local adapter](integrations/codex/README.md). Check for `engineering: "v1"` on `GET /v1/capabilities` before sending any records. The server advertises this capability only on the configured durable path. Grant validation still applies to each request.
+
+| Route | Purpose |
+|---|---|
+| `GET /v1/engineering/projects` | Projects explicitly available to the workspace owner |
+| `POST /v1/engineering/read` | Inspect, preview, history or resume a task |
+| `POST /v1/engineering/write` | Submit one version-checked operation |
+
+Require `engineering:read` for all operations. Additional exact scopes are `engineering:write` for indexing, checkpoints and proposals, `engineering:review` for approval, correction and withdrawal, and `engineering:admin` for erasure and forgetting. Workspace restrictions apply. Use opaque IDs, the repository guard, the last sequence as `expected`, and one stable `operation` UUID for a logical write. Do not retry a conflict against a newer head without re-inspection. A failed acknowledgement leaves the outcome uncertain. Replay the identical operation first.
+
+The [OpenAPI document](docs/openapi.json) defines the accepted fields. Invalid requests are rejected with 400, inaccessible projects are hidden with 404, stale revisions conflict with 409 and unavailable recovery state fails closed. No endpoint accepts chat messages as lessons. Only an approved revision can be recalled. A drifted, ambiguous or blocked resume carries no handoff.

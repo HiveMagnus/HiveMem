@@ -303,6 +303,30 @@ export class QdrantHiveMemPersistence implements HiveMemPersistence {
     return [...counts].filter(([, copies]) => copies > 1).map(([id, copies]) => ({ id, copies }));
   }
 
+  // Engineering records are never hydrated into ordinary search, sessions or graph maps.
+  async readEngineering(id:string):Promise<JsonObject|null>{
+    const collection="_engineering_v1";
+    if(!(await this.listCollections()).includes(collection))return null;
+    const response=await this.request<{result:{payload:JsonObject}[]}>("POST","/collections/"+collection+"/points",{
+      ids:[stablePointId(collection,id)],with_payload:true,with_vector:false
+    });
+    if(!Array.isArray(response.result)||response.result.length>1)throw Error("Invalid engineering storage response");
+    if(!response.result.length)return null;
+    const value=response.result[0]?.payload;
+    if(!value)throw Error("Missing engineering payload");
+    return value;
+  }
+  async writeEngineering(id:string,value:JsonObject):Promise<void>{
+    const collection="_engineering_v1";
+    if(!this.knownCollections.has(collection)){
+      await this.request("PUT","/collections/"+collection,{vectors:{size:vectorDimensions.metadata,distance:"Cosine"}},[200,409]);
+      this.knownCollections.add(collection);
+    }
+    await this.request("PUT","/collections/"+collection+"/points?wait=true",{
+      points:[point(collection,id,value,metadataVector())]
+    });
+  }
+
   async probe(): Promise<void> { await this.listCollections(); }
 
   /** Every collection name in this Qdrant. */

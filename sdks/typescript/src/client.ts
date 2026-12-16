@@ -1,3 +1,5 @@
+import { prepareEngineering, requireEngineering, scopedProjects } from "./engineering.js";
+import type { EngineeringProject, EngineeringRead, EngineeringResult, EngineeringWrite } from "./engineering.js";
 import { ContextPackage } from "./context.js";
 import { HiveMemHTTPError } from "./errors.js";
 import type {
@@ -176,6 +178,30 @@ export class HiveMem {
       }
     }
     throw new HiveMemHTTPError(599, "HiveMem request retries exhausted");
+  }
+
+  private async requireEngineering(): Promise<void> {
+    requireEngineering(await this.request("GET", "/v1/capabilities"));
+  }
+
+  /** Granted Engineering Memory projects in this client's workspace. */
+  async engineeringProjects(): Promise<EngineeringProject[]> {
+    await this.requireEngineering();
+    return scopedProjects(await this.request("GET", "/v1/engineering/projects"), this.workspaceId);
+  }
+
+  /** For one-hop previews the repository binding identifies the target. */
+  async engineeringRead(input: EngineeringRead, expectedRepository?: string): Promise<EngineeringResult> {
+    const { body, receipt } = prepareEngineering(this.workspaceId, "read", input, expectedRepository);
+    await this.requireEngineering();
+    return receipt(await this.request("POST", "/v1/engineering/read", { body }));
+  }
+
+  /** Preserve the operation UUID on an indeterminate retry. */
+  async engineeringWrite(input: EngineeringWrite, expectedRepository?: string): Promise<EngineeringResult> {
+    const { body, receipt } = prepareEngineering(this.workspaceId, "write", input, expectedRepository);
+    await this.requireEngineering();
+    return receipt(await this.request("POST", "/v1/engineering/write", { body }));
   }
 
   health(): Promise<Record<string, unknown>> {

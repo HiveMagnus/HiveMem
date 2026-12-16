@@ -283,7 +283,9 @@ export class EngineeringStore {
         items.splice(i, 1);
       }
     }
-    check(!state.retired.includes(hash(q.id)), 409);
+    // Refresh replaces the fact map. Its operation label can coincide with a
+    // closed task or lesson ID without ever restoring that retired record.
+    if (q.action !== "refresh") check(!state.retired.includes(hash(q.id)), 409);
     transition(v, g, q, now, expires, state.retired, live);
     v.sequence++;
     v.expires = expires;

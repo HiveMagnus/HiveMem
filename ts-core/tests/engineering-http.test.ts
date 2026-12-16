@@ -210,3 +210,60 @@ test("a direct dependency grant cannot disclose a revoked peer or a second hop",
   assert.equal((await call(base + "/read", hop)).status, 404);
   assert.deepEqual((await (await call(base + "/read", preview)).json()).facts, [fact]);
 });
+
+test("retiring a task called map closes that task ID without blocking refresh", async (t) => {
+  const { call } = await fixture(t);
+  const canForget = { ...owner, scopes: [...owner.scopes, "engineering:admin"] };
+  const checkpoint = {
+    ...scope, id: "map", action: "checkpoint", expected: 1, operation: randomUUID(),
+    task: {
+      objective: "codec", next: "codec", completed: [], failed: [], attempted: [],
+      unverified: [], open: [], blockers: [], approvals: [],
+      state: { tree: digest, branch: digest, head: revision, base: revision, dirty: digest, detached: false, changed: [] },
+    },
+  };
+  assert.equal((await call(base + "/write", refresh)).status, 200);
+  assert.equal((await call(base + "/write", checkpoint)).status, 200);
+  const { tasks } = await (await call(base + "/read", { ...scope, view: "inspect" })).json();
+  assert.equal((await call(base + "/write", {
+    ...scope, id: "map", action: "forget", operation: randomUUID(), expected: 2, version: tasks[0].version,
+  }, canForget)).status, 200);
+  const update = { ...refresh, expected: 3, operation: randomUUID() };
+  assert.equal((await call(base + "/write", update)).status, 200);
+  assert.equal((await call(base + "/write", {
+    ...checkpoint, expected: 4, operation: randomUUID(),
+  })).status, 409);
+});
+
+test("a refresh compacts expired lessons without reading their version or reopening their ID", async (t) => {
+  const { call, publish, grant, records } = await fixture(t);
+  const reviewer = { ...owner, scopes: [...owner.scopes, "engineering:review"] };
+  const inspect = { ...scope, view: "inspect" };
+  const propose = {
+    ...scope, id: "map", action: "propose", expected: 1, operation: randomUUID(),
+    lesson: {
+      kind: "convention", symptom: "codec", cause: "implementation", fix: "codec",
+      counterexample: "map", environment: "codec", applies: digest,
+      source: { ...fact.source, kind: "correction" },
+    },
+  };
+  const now = Date.now();
+  assert.equal((await call(base + "/write", refresh)).status, 200);
+  publish([{ ...grant, expires: now + 20_000 }]);
+  assert.equal((await call(base + "/write", propose)).status, 200);
+  publish([grant]);
+  t.mock.method(Date, "now", () => now + 25_000);
+  const read = await call(base + "/read", inspect, reviewer);
+  assert.equal(read.status, 200);
+  assert.deepEqual((await read.json()).lessons, []);
+  assert.match(JSON.stringify([...records.values()]), /"counterexample"/);
+  const update = { ...refresh, expected: 2, operation: randomUUID() };
+  assert.equal((await call(base + "/write", update)).status, 200);
+  assert.doesNotMatch(JSON.stringify([...records.values()]), /"counterexample"/);
+  assert.equal((await call(base + "/write", {
+    ...propose, expected: 3, operation: randomUUID(),
+  })).status, 409);
+  assert.equal((await call(base + "/write", {
+    ...update, expected: 3, operation: randomUUID(),
+  })).status, 200);
+});

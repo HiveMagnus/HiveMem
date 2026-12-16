@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-16
+
+- Add an opt-in Engineering Memory preview for synthetic repositories. It supports project grants, cited facts, task checkpoints and owner-reviewed lessons. The preview is disabled by default.
+- Document the operations in OpenAPI and expose them in the TypeScript and Python SDKs at 1.8.0.
+
 ## [1.19.0] - 2026-12-14
 
 - Reconcile interrupted private preference writes and protect deleted and withdrawn slots. Require durable storage for private revisions and keep internal markers out of ordinary reads and exports.

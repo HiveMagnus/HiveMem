@@ -4,6 +4,10 @@ All notable changes to `@hivemagnus/hivemem-sdk`.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-16
+
+- Add typed Engineering Memory operations for project discovery, evidence, task checkpoints and reviewed lessons. Access requires explicit project grants.
+
 ## [1.7.0] - 2026-12-14
 
 - Add `reconcilePreference` to close pending writes without resending content and check durable storage capabilities before projecting revisions.

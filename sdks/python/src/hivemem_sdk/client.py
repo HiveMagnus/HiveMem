@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from hivemem_sdk import preferences
+from hivemem_sdk import engineering, preferences
 
 from hivemem_sdk.context import ContextPackage
 from hivemem_sdk.errors import HiveMemHTTPError
@@ -272,6 +272,25 @@ class HiveMemClient(_BaseClient):
             time.sleep(self._retry_delay(attempt - 1, response))
         return None
 
+    def engineering_projects(self) -> list[engineering.EngineeringProject]:
+        """List granted projects in this client's workspace."""
+        engineering.require_capability(self.request("GET", "/v1/capabilities"))
+        return engineering.projects(self.request("GET", "/v1/engineering/projects"), self.workspace_id)
+
+    def engineering_read(self, request: engineering.EngineeringRead, *,
+                              expected_repository: str | None = None) -> engineering.EngineeringResult:
+        """For one-hop previews, the repository binding identifies the target."""
+        q = engineering.prepare(self.workspace_id, "read", request, expected_repository)
+        engineering.require_capability(self.request("GET", "/v1/capabilities"))
+        return engineering.receipt(q, self.request("POST", "/v1/engineering/read", json=q))
+
+    def engineering_write(self, request: engineering.EngineeringWrite, *,
+                              expected_repository: str | None = None) -> engineering.EngineeringResult:
+        """Preserve the operation UUID on an indeterminate retry."""
+        q = engineering.prepare(self.workspace_id, "write", request, expected_repository)
+        engineering.require_capability(self.request("GET", "/v1/capabilities"))
+        return engineering.receipt(q, self.request("POST", "/v1/engineering/write", json=q))
+
     def health(self) -> dict[str, Any]:
         return self.request("GET", "/v1/health")
 
@@ -518,6 +537,25 @@ class AsyncHiveMemClient(_BaseClient):
             await response.aclose()
             await _async_sleep(self._retry_delay(attempt - 1, response))
         return None
+
+    async def engineering_projects(self) -> list[engineering.EngineeringProject]:
+        """List granted projects in this client's workspace."""
+        engineering.require_capability(await self.request("GET", "/v1/capabilities"))
+        return engineering.projects(await self.request("GET", "/v1/engineering/projects"), self.workspace_id)
+
+    async def engineering_read(self, request: engineering.EngineeringRead, *,
+                              expected_repository: str | None = None) -> engineering.EngineeringResult:
+        """For one-hop previews, the repository binding identifies the target."""
+        q = engineering.prepare(self.workspace_id, "read", request, expected_repository)
+        engineering.require_capability(await self.request("GET", "/v1/capabilities"))
+        return engineering.receipt(q, await self.request("POST", "/v1/engineering/read", json=q))
+
+    async def engineering_write(self, request: engineering.EngineeringWrite, *,
+                              expected_repository: str | None = None) -> engineering.EngineeringResult:
+        """Preserve the operation UUID on an indeterminate retry."""
+        q = engineering.prepare(self.workspace_id, "write", request, expected_repository)
+        engineering.require_capability(await self.request("GET", "/v1/capabilities"))
+        return engineering.receipt(q, await self.request("POST", "/v1/engineering/write", json=q))
 
     async def health(self) -> dict[str, Any]:
         return await self.request("GET", "/v1/health")

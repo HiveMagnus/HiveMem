@@ -24,7 +24,9 @@ import { defaultCodeForStatus, defaultMessageForStatus, isHiveError } from "@hiv
 import { PrincipalRateLimiter, rateLimitedPath, searchRateLimitFromEnv } from "./rate-limit.js";
 import { authorizeHiveAdminProvisioning, hiveAdminProvisioningConfig, HiveAdminProvisioningError, HIVE_ADMIN_PROVISIONING_MAX_BYTES, HIVE_ADMIN_PROVISIONING_PATH, isHiveAdminProvisioningOperationId, parseHiveAdminProvisioningRequest } from "./hive-admin-provisioning.js";
 
+import { EngineeringStore, type EngineeringBackend } from "./engineering/store.js";
 export interface HiveMemServerOptions {
+  engineering?: { directory:string; backend:EngineeringBackend };
   jwtSecret?: string;
   renewalSecret?: string;
   store?: InMemoryHiveMemStore;
@@ -93,6 +95,7 @@ function recordIdempotentResult(response: ServerResponse, status: number, payloa
  * `chat-team` or `research-bot`) is still a write.
  */
 const READ_POST_ROUTES = new Set([
+  "/v1/engineering/read",
   "/v1/memories/search", "/v1/memories/search/text", "/v1/memories/search/hybrid",
   "/v1/memories/conflicts", "/v1/context", "/v1/chat", "/v1/archive/search", "/v1/embed",
 ]);
@@ -106,6 +109,7 @@ export function isReadPost(pathname: string): boolean {
  */
 export function acceptsIdempotencyKey(pathname: string): boolean {
   return pathname.startsWith("/v1/")
+    && !pathname.startsWith("/v1/engineering/")
     && !isReadPost(pathname)
     && !pathname.startsWith("/v1/auth/")
     && !pathname.startsWith("/v1/actor-credentials/")
@@ -544,6 +548,13 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
   const maxBodyBytes = options.maxBodyBytes ?? Number.parseInt(process.env.HIVEMEM_MAX_BODY_BYTES ?? "1048576", 10);
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes < 1024) throw new Error("HIVEMEM_MAX_BODY_BYTES must be an integer of at least 1024");
   const store = options.store ?? new InMemoryHiveMemStore();
+  const engineering=options.engineering && store.capabilities().storage==="qdrant"
+    ? new EngineeringStore(options.engineering.directory,options.engineering.backend,(principal,workspace)=>{
+        try {
+          store.assertCredentialActive(principal);
+          return store.getWorkspace(principal,workspace).owner_agent_id===principal.agentId;
+        }catch{return false}
+      }) : undefined;
   if (linkedServer) store.reserveLinkedOperatorNamespace();
   // Linked accounts and services act under these local IDs; none may be enrolled as an agent.
   store.reserveIdentityIds([...accountLinks, ...serviceLinks].map((link) => link.localId));
@@ -1018,7 +1029,29 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         await sendJson(response, 200, store.hiveEvents(principal, url.searchParams));
         return;
       }
-      if (method === "GET" && url.pathname === "/v1/capabilities") { await sendJson(response, 200, store.capabilities()); return; }
+      if (method === "GET" && url.pathname === "/v1/capabilities") {
+        const capabilities=store.capabilities();
+        if(engineering && capabilities.preference_revisions)capabilities.engineering="v1";
+        await sendJson(response,200,capabilities);return;
+      }
+      if(url.pathname.startsWith("/v1/engineering/")){
+        response.setHeader("Cache-Control","no-store");
+        searchLimiter.take(principal.agentId);
+        if(!engineering || !principal.scopes.includes("engineering:read")){
+          await sendJson(response,404,{detail:"Not found"});return;
+        }
+        if(!store.capabilities().preference_revisions){
+          await sendJson(response,503,{detail:"Engineering memory unavailable"});return;
+        }
+        if(method==="GET"&&url.pathname==="/v1/engineering/projects"){
+          await sendJson(response,200,engineering.projects(principal));return;
+        }
+        if(method==="POST" && ["/v1/engineering/read","/v1/engineering/write"].includes(url.pathname)){
+          const body=await readBody(request,Math.min(maxBodyBytes,65536));
+          const answer=await engineering.execute(principal,url.pathname.endsWith("/read")?"read":"write",body);
+          await sendJson(response,200,answer);return;
+        }
+      }
       if (method === 'GET' && url.pathname === '/v1/capabilities/operations') { await sendJson(response, 200, { operations: memoryOperations }); return; }
 
       const actorCredentialId = pathId(url.pathname.replace(/\/receipt$/, ''), '/v1/actor-credentials/');

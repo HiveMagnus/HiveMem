@@ -79,3 +79,42 @@ verbatim, as the TypeScript SDK does; `to_anthropic()` joins the same messages i
 message.
 
 Configuration precedence: explicit constructor arguments, then `HIVEMEM_API_URL`, `HIVEMEM_TOKEN`/`HIVEMEM_MCP_TOKEN`, `HIVEMEM_WORKSPACE_ID`, `HIVEMEM_CA_FILE`, then local defaults. Non-loopback endpoints require HTTPS; certificate and hostname verification cannot be disabled, and redirects are never followed with bearer credentials.
+
+## Engineering Memory
+
+Use an enrolled synthetic project and an owner token with explicit
+`engineering:read` and any required mutation scopes. The synchronous and
+asynchronous helpers require durable Engineering Memory v1 before sending
+project data. The client binds its configured workspace. Pass
+`expected_repository` from the trusted local registration to check the request
+and response. For a one-hop preview, use the target repository's digest.
+
+```python
+from hivemem_sdk.engineering import EngineeringSnapshot
+
+def resume(repository: str, current: EngineeringSnapshot) -> str:
+    view = client.engineering_read(
+        {"project": "alpha", "view": "resume", "task": "ordering", "current": current},
+        expected_repository=repository,
+    )
+    if view["outcome"] != "ok":
+        return view["outcome"]
+    return view["tasks"][0]["task"]["next"]
+```
+
+- `engineering_projects()` lists grants in this workspace.
+- `engineering_read` supports `inspect`, `preview`, `history` and `resume`.
+  Use a fresh snapshot before resuming. A checkpoint does not authorize
+  executing its next step.
+- `engineering_write` accepts the `EngineeringWrite` union in
+  `hivemem_sdk.engineering`. Writes stay local. Use `refresh`, `checkpoint`,
+  `pause`, `complete` or `forget` for project and task state. Lessons support
+  `propose`, `amend`, `approve`, `reject`, `withdraw`, `expire` and `erase`.
+  Proposals require explicit owner review.
+
+Take `expected` from the project's inspected sequence. Supply the inspected
+item's exact `version` for transitions such as `approve`. Assign a new
+`operation` UUID to each change and reuse the same UUID and body on an
+indeterminate retry. Inspect conflicts before issuing a new operation.
+Use only authorized identifiers and evidence digests. Never include raw
+code, logs, prompts or credentials.

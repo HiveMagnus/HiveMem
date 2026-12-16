@@ -4,3 +4,4 @@ export { HiveMemError, HiveMemHTTPError } from "./errors.js";
 export type * from "./types.js";
 export { signHiveMemWebhookBody, verifyHiveMemWebhook } from "./webhooks.js";
 export type { VerifyHiveMemWebhookOptions } from "./webhooks.js";
+export type * from "./engineering.js";

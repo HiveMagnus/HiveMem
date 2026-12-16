@@ -37,6 +37,15 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - name: Exercise isolated engineering memory with Qdrant
+        run: |
+          npm --prefix integrations/codex ci --ignore-scripts
+          npm --prefix integrations/codex audit --omit=dev --audit-level=high
+          id=$(docker run --rm -d -p 127.0.0.1::6333 qdrant/qdrant:v1.18.3)
+          trap 'docker stop "$id"' EXIT
+          export TEST_ENGINEERING_QDRANT=http://$(docker port "$id" 6333/tcp)
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 1 "$TEST_ENGINEERING_QDRANT/readyz"
+          npm --prefix integrations/codex test
       - run: npm run check:openapi
       - run: npm run check:doc-versions
       - run: bash scripts/privacy-output.test.sh

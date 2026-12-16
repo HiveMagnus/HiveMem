@@ -165,3 +165,40 @@ To suspend a projected value, pass `status` as `tentative`, `disputed` or
 marker and checks server support before sending. Read a specific current
 revision with `readPreference({id, owner, lineage, revision})`. A nonconfirmed
 state returns null for the value. A different head is an error.
+
+## Engineering Memory
+
+Use an enrolled synthetic project and an owner token with explicit
+`engineering:read` and any required mutation scopes. Each helper checks
+`/v1/capabilities` for durable Engineering Memory v1 before sending project data.
+The client supplies `workspace_id`. Writes stay local. Pass the repository digest
+from the trusted registration as the second argument to guard both the request
+and response. For a one-hop preview, pass the target repository's digest.
+
+```ts
+import type { EngineeringSnapshot } from "@hivemagnus/hivemem-sdk";
+
+async function resume(repository: string, current: EngineeringSnapshot) {
+  const view = await hivemem.engineeringRead(
+    { project: "alpha", view: "resume", task: "ordering", current }, repository,
+  );
+  if (view.outcome !== "ok") return view.outcome;
+  return view.tasks[0]?.task.next;
+}
+```
+
+- `engineeringProjects()` lists grants in the configured workspace.
+- `engineeringRead` supports `inspect`, `preview`, `history` and `resume`.
+  Compare a fresh local snapshot before resuming. A checkpoint does not
+  authorize executing its next step.
+- `engineeringWrite` accepts the exported `EngineeringWrite` union. Use
+  `refresh`, `checkpoint`, `pause`, `complete` or `forget` for project and
+  task state. Lessons support `propose`, `amend`, `approve`, `reject`,
+  `withdraw`, `expire` and `erase`. Proposals require explicit owner review.
+
+Take `expected` from the inspected project's sequence. For a transition
+such as `approve`, also pass the inspected item's exact `version`. Use a fresh
+UUID as `operation` per change. A retry after a lost acknowledgment must reuse
+the original operation and body. On conflict, inspect again before deciding
+whether to issue a new change. Use only authorized identifiers and evidence
+digests. Never include raw code, logs, prompts or credentials.

@@ -1,5 +1,6 @@
 /** Public operation promises. Partial operations name their actual limits. */
 export const memoryOperations = [
+  { id: "engineering", state: "partial", routes: ["GET /v1/engineering/projects","POST /v1/engineering/read","POST /v1/engineering/write"], effect: "Opt-in, synthetic engineering projects only. Requires explicit scopes, local grants and durable storage." },
   { id: 'memory-write', state: 'implemented', routes: ['POST /v1/memories/preferences/reconcile', 'POST /v1/memories', 'POST /v1/memories/batch', 'PUT /v1/memories/:id', 'DELETE /v1/memories/:id'], effect: 'Authorized records change and durable persistence completes before success.' },
   { id: 'identity-and-workspace', state: 'implemented', routes: ['POST /v1/agents/register', 'PUT /v1/agents/:id', 'POST /v1/auth/tokens', 'POST /v1/auth/revoke', 'POST /v1/workspaces', 'PUT /v1/workspaces/:id', 'DELETE /v1/workspaces/:id'], effect: 'Scoped identities, credential generations, revocations and workspace state persist.' },
   { id: 'session-and-episode', state: 'implemented', routes: ['POST /v1/sessions', 'PUT /v1/sessions/:id', 'DELETE /v1/sessions/:id', 'POST /v1/episodes', 'POST /v1/episodes/:id/messages'], effect: 'Session/message records persist; requested extraction queues deterministic derived memories.' },

@@ -15,8 +15,8 @@ output/
 backups/
 .artifacts/
 .hive-dev/
-services/hive-router/data/
 __pycache__/
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

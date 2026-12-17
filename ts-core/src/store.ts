@@ -675,10 +675,6 @@ function parseMessageCreate(body: unknown): { message_id: string | null; role: M
   };
 }
 
-function simpleEmbedding(text: string): number[] {
-  return deterministicEmbedding(text);
-}
-
 const maxConclusionSources = 100;
 const queueOperationReceiptLimit = 10_000;
 const queueOperationReceiptRetentionMs = 30 * 24 * 60 * 60 * 1000;
@@ -2910,7 +2906,7 @@ export class InMemoryHiveMemStore {
       if (text.length > 30000) throw new BadRequestError("Text at index " + index + " exceeds 30,000 character limit.");
       if (!text.trim()) throw new BadRequestError("Text at index " + index + " is empty or whitespace-only.");
     });
-    return { embeddings: texts.map(simpleEmbedding), model: "hivemem-token-hash-v1", dimensions: 768 };
+    return { embeddings: texts.map((text) => deterministicEmbedding(text)), model: "hivemem-token-hash-v1", dimensions: 768 };
   }
 
   /** Counts; with `agent_id`, each count is scoped to records that agent owns. */

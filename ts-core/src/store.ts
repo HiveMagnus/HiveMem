@@ -153,6 +153,13 @@ function oldestQueuedAge(jobs: readonly QueueJobRecord[], minimum = -Infinity): 
   return jobs.reduce((oldest, job) => Math.max(oldest, (now - Date.parse(job.created_at)) / 1000), minimum);
 }
 
+/** How many values pass `predicate`, without collecting them. */
+function countWhere<T>(values: Iterable<T>, predicate: (value: T) => boolean): number {
+  let count = 0;
+  for (const value of values) if (predicate(value)) count += 1;
+  return count;
+}
+
 function collectionFor(memory: MemoryRecord): string {
   return `${memory.scope}_${memory.type}`;
 }
@@ -2914,17 +2921,18 @@ export class InMemoryHiveMemStore {
   stats(params?: URLSearchParams): StatsResponse {
     const agentId = parseAgentIdFilter(params?.get("agent_id"), "agent_id");
     const owned = (item: { owner_agent_id: string }): boolean => !agentId || item.owner_agent_id === agentId;
+    const live = (item: { owner_agent_id: string; deleted_at?: string | null }): boolean => !item.deleted_at && owned(item);
     return {
       agents: agentId ? (this.agents.has(agentId) ? 1 : 0) : this.agents.size,
-      memories: [...this.memories.values()].filter((item) => !item.deleted_at && (!agentId || item.agent_id === agentId)).length,
-      sessions: [...this.sessions.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      workspaces: [...this.workspaces.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      queue_jobs: agentId ? [...this.queueJobs.values()].filter(owned).length : this.queueJobs.size,
-      webhooks: [...this.webhooks.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      webhook_deliveries: agentId ? [...this.webhookDeliveries.values()].filter(owned).length : this.webhookDeliveries.size,
-      conclusions: [...this.conclusions.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      episodes: [...this.episodes.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      messages: [...this.messages.values()].filter((item) => !item.deleted_at && owned(item)).length,
+      memories: countWhere(this.memories.values(), (item) => !item.deleted_at && (!agentId || item.agent_id === agentId)),
+      sessions: countWhere(this.sessions.values(), live),
+      workspaces: countWhere(this.workspaces.values(), live),
+      queue_jobs: agentId ? countWhere(this.queueJobs.values(), owned) : this.queueJobs.size,
+      webhooks: countWhere(this.webhooks.values(), live),
+      webhook_deliveries: agentId ? countWhere(this.webhookDeliveries.values(), owned) : this.webhookDeliveries.size,
+      conclusions: countWhere(this.conclusions.values(), live),
+      episodes: countWhere(this.episodes.values(), live),
+      messages: countWhere(this.messages.values(), live),
     };
   }
 

@@ -2317,13 +2317,17 @@ export class InMemoryHiveMemStore {
     this.assertWorkspacePermission(principal, workspaceId, "write");
     if (raw.memory_ids !== undefined && (!Array.isArray(raw.memory_ids) || raw.memory_ids.length > 256 || raw.memory_ids.some(id => typeof id !== 'string' || !id))) throw new ValidationError('memory_ids must contain at most 256 nonempty IDs');
     const memoryIds = [...new Set((raw.memory_ids ?? []) as string[])].sort();
+    // A whole-workspace request has no memory set to key on, so it is keyed by its own new job's
+    // ID: two in the same millisecond stay two jobs. A retry replays through Idempotency-Key.
+    const jobId = randomUUID();
     const job = this.enqueueJob({
+      id: jobId,
       task_type: "consolidation",
-      work_unit_key: "consolidation:" + workspaceId + ":" + (memoryIds.join(",") || nowIso()),
+      work_unit_key: "consolidation:" + workspaceId + ":" + (memoryIds.join(",") || jobId),
       payload: { workspace_id: workspaceId, memory_ids: memoryIds, strategy: optionalString(raw.strategy, "strategy") ?? "compatibility" },
       owner_agent_id: principal.agentId,
       workspace_id: workspaceId,
-      idempotency_key: "consolidation:" + principal.agentId + ":" + workspaceId + ":" + (memoryIds.join(",") || nowIso()),
+      idempotency_key: "consolidation:" + principal.agentId + ":" + workspaceId + ":" + (memoryIds.join(",") || jobId),
       operation_id: operationId(raw),
       priority: optionalNumber(raw.priority, "priority") ?? 0,
     });
@@ -2356,13 +2360,16 @@ export class InMemoryHiveMemStore {
     const raw = asJsonObject(body, "forgetting review");
     const workspaceId = optionalString(raw.workspace_id, "workspace_id") ?? "default";
     this.assertWorkspacePermission(principal, workspaceId, "write");
+    // Keyed by its own new job's ID, so two reviews in the same millisecond stay two jobs.
+    const jobId = randomUUID();
     const job = this.enqueueJob({
+      id: jobId,
       task_type: "forgetting_review",
-      work_unit_key: "forgetting_review:" + workspaceId + ":" + nowIso(),
+      work_unit_key: "forgetting_review:" + workspaceId + ":" + jobId,
       payload: { workspace_id: workspaceId, reason: optionalNullableString(raw.reason, "reason") ?? null },
       owner_agent_id: principal.agentId,
       workspace_id: workspaceId,
-      idempotency_key: "forgetting_review:" + workspaceId + ":" + nowIso(),
+      idempotency_key: "forgetting_review:" + workspaceId + ":" + jobId,
       priority: 0,
     });
     return { job_id: job.id, status: job.status, task_type: job.task_type, workspace_id: workspaceId };
@@ -2443,16 +2450,19 @@ export class InMemoryHiveMemStore {
         if (queued.owner_agent_id === principal.agentId && queued.task_type === "conflict_scan" && queued.work_unit_key.startsWith("negotiation:") && (queued.status === "pending" || queued.status === "in_progress")) open += 1;
       if (open >= limit) throw new QuotaExceededError(`This account already has ${limit} negotiation jobs waiting; let them finish or cancel one`);
     }
+    // Each request is its own negotiation, so its job is keyed by the negotiation's ID: two started
+    // in the same millisecond stay two jobs. A retried request replays through Idempotency-Key.
+    const negotiationId = randomUUID();
     const job = this.enqueueJob({
       task_type: "conflict_scan",
-      work_unit_key: "negotiation:" + workspaceId + ":" + nowIso(),
+      work_unit_key: "negotiation:" + workspaceId + ":" + negotiationId,
       payload: { workspace_id: workspaceId, memory_ids: Array.isArray(raw.memory_ids) ? raw.memory_ids.filter((id): id is string => typeof id === "string") : [] },
       owner_agent_id: principal.agentId,
       workspace_id: workspaceId,
-      idempotency_key: "negotiation:" + workspaceId + ":" + nowIso(),
+      idempotency_key: "negotiation:" + workspaceId + ":" + negotiationId,
       priority: 0,
     });
-    return { negotiation_id: randomUUID(), job_id: job.id, status: job.status, workspace_id: workspaceId };
+    return { negotiation_id: negotiationId, job_id: job.id, status: job.status, workspace_id: workspaceId };
   }
 
   createMultimodalReference(principal: AuthPrincipal, body: unknown): Record<string, unknown> {
@@ -4279,6 +4289,8 @@ export class InMemoryHiveMemStore {
   }
 
   private enqueueJob(input: {
+    /** The new job's ID, when the caller keys the job on it; otherwise a fresh one. */
+    id?: string;
     task_type: QueueJobRecord["task_type"];
     work_unit_key: string;
     payload: JsonObject;
@@ -4293,7 +4305,8 @@ export class InMemoryHiveMemStore {
     operation_id?: string | undefined;
   }): QueueJobRecord {
     const receiptKey = input.operation_id ? queueOperationReceiptKey(input.owner_agent_id, input.workspace_id, input.task_type, input.operation_id) : undefined;
-    const fingerprint = createHash('sha256').update(canonicalJson({ task_type: input.task_type, workspace_id: input.workspace_id, payload: input.payload, session_id: input.session_id ?? null, peer_id: input.peer_id ?? null, observer_peer_id: input.observer_peer_id ?? null, observed_peer_id: input.observed_peer_id ?? null, priority: input.priority ?? 1 })).digest('hex');
+    // Only an operation_id receipt compares payloads, so only then is the payload hashed.
+    const fingerprint = receiptKey === undefined ? "" : createHash('sha256').update(canonicalJson({ task_type: input.task_type, workspace_id: input.workspace_id, payload: input.payload, session_id: input.session_id ?? null, peer_id: input.peer_id ?? null, observer_peer_id: input.observer_peer_id ?? null, observed_peer_id: input.observed_peer_id ?? null, priority: input.priority ?? 1 })).digest('hex');
     if (receiptKey) {
       const receipt = this.operations.get(receiptKey);
       if (receipt) {
@@ -4315,7 +4328,7 @@ export class InMemoryHiveMemStore {
     }
     const timestamp = nowIso();
     const job: QueueJobRecord = {
-      id: randomUUID(),
+      id: input.id ?? randomUUID(),
       task_type: input.task_type,
       status: "pending",
       work_unit_key: input.work_unit_key,

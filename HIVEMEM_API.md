@@ -655,7 +655,7 @@ Browse supports `scope`, `type`, `workspace_id`, `session_id`, `offset`, and `li
 }
 ```
 
-`POST /v1/memories/search/text` and `/search/hybrid` are compatibility aliases for the same deterministic pipeline. Semantic-shadow retrieval is used only when the request explicitly sets `mode: "semantic"` and the optional embedding endpoint and shadow collection are configured; otherwise it is unavailable and is not a deployment dependency.
+`POST /v1/memories/search/text` and `/search/hybrid` are compatibility aliases for the same deterministic pipeline. Semantic-shadow retrieval is used only when the request explicitly sets `mode: "semantic"` and the optional embedding endpoint and shadow collection are configured; otherwise it is unavailable and is not a deployment dependency. It reaches the same Qdrant as storage (`HIVEMEM_QDRANT_URL`, `QDRANT_URL`, or the host/port settings). If the embedding endpoint or that Qdrant fails, or answers with a body that is not JSON, the search answers `500` with a fixed `detail`.
 
 `GET /v1/memories/{memory_id}/related` searches accessible collections with the source memory vector and returns `{ "source_id": "...", "related": [...] }`; each related item includes `memory`, `similarity`, `collection`, and a relationship label: `near_duplicate`, `corroboration`, `same_topic`, `cross_type`, or `semantically_similar`.
 

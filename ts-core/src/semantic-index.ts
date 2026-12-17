@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readBodyBounded } from '@hivemagnus/hive-common/fetch';
+import { qdrantUrlFromEnv } from './persistence.js';
 import type { MemoryRecord } from './types.js';
 /** Largest embedding or Qdrant response the semantic index reads. */
 const SEMANTIC_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -11,7 +12,7 @@ export function semanticConfig(env = process.env): SemanticConfig | null {
   if (!model || !revision || !collection?.startsWith('hivemem_shadow_') || !/^[a-zA-Z0-9_-]+$/.test(collection) || !Number.isSafeInteger(dimensions) || dimensions < 1 || dimensions > 8192) throw new Error('Explicit model, revision, dimension, and shadow collection are required');
   const endpoint = new URL(env.HIVEMEM_EMBEDDING_ENDPOINT);
   if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname))) throw new Error('Embedding endpoint requires HTTPS or loopback');
-  return { endpoint: endpoint.href, model, revision, dimensions, collection, qdrantUrl: env.HIVEMEM_QDRANT_URL ?? env.QDRANT_URL ?? `http://${env.HIVEMEM_QDRANT_HOST ?? '127.0.0.1'}:${env.HIVEMEM_QDRANT_PORT ?? '6333'}`, ...(env.QDRANT_API_KEY ? { apiKey: env.QDRANT_API_KEY } : {}), ...(env.HIVEMEM_EMBEDDING_API_KEY ? { embeddingKey: env.HIVEMEM_EMBEDDING_API_KEY } : {}) };
+  return { endpoint: endpoint.href, model, revision, dimensions, collection, qdrantUrl: qdrantUrlFromEnv(env), ...(env.QDRANT_API_KEY ? { apiKey: env.QDRANT_API_KEY } : {}), ...(env.HIVEMEM_EMBEDDING_API_KEY ? { embeddingKey: env.HIVEMEM_EMBEDDING_API_KEY } : {}) };
 }
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 export class SemanticIndex {
@@ -23,7 +24,13 @@ export class SemanticIndex {
     if (!response.body) throw new Error('Semantic dependency returned no body');
     // At most 8 MiB, refused up front when the declared length is larger.
     const bytes = await readBodyBounded(response, SEMANTIC_MAX_RESPONSE_BYTES);
-    return JSON.parse(Buffer.from(bytes).toString('utf8')) as Record<string, any>;
+    try {
+      return JSON.parse(Buffer.from(bytes).toString('utf8')) as Record<string, any>;
+    } catch {
+      // An upstream failure like an error status, not a client's SyntaxError (400). The parser's
+      // message quotes the body, so a fixed message replaces it and the cause is dropped.
+      throw new Error('Semantic dependency returned invalid JSON');
+    }
   }
   private qdrant(method: string, suffix: string, body?: unknown) { return this.json(`${this.config.qdrantUrl.replace(/\/$/, '')}/collections/${this.config.collection}${suffix}`, method, body, this.config.apiKey ? { 'api-key': this.config.apiKey } : {}); }
   async embed(texts: string[]): Promise<number[][]> {

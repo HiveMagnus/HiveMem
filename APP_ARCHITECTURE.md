@@ -178,7 +178,7 @@ docs/                     OpenAPI, UI API, Oathweave and decision records
 docker/
   docker-compose.yml      Local development Qdrant, plus the release image under the `full` profile
   hivemem-ts.service      Native systemd unit
-scripts/                  Deploy, backup, prune, registration and contract export helpers
+scripts/                  Deploy, backup, registration and contract export helpers
 hermes-plugin/            Python Hermes Agent memory provider
 sdks/                     Python and TypeScript REST clients
 ```

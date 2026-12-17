@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { InMemoryHiveMemStore } from '../src/store.js';
 import { createHiveMemServer } from '../src/server.js';
 import { signToken } from '../src/auth.js';
 import type { HiveMemSnapshot } from '../src/persistence.js';
 import type { AuthPrincipal } from '../src/types.js';
+import { memoryOperations } from '../src/operations.js';
 
 const admin: AuthPrincipal = { agentId: 'operation-fixture', scopes: ['*'], rawClaims: { role: 'admin' } };
 async function serve(store: InMemoryHiveMemStore) {
@@ -111,4 +115,28 @@ test('memory detail reports real relationships and jobs without guessing stored 
   assert.equal(detail.audit_status, 'requires_admin');
   assert.equal((detail.provenance as { embedding: { model: unknown } }).embedding.model, null);
   assert.ok(!JSON.stringify(detail.related_memories).includes('hidden detail sentinel'));
+});
+
+test('no helper script, SDK or plugin calls a route the server answers 501', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const paths = (available: boolean) => memoryOperations.filter((operation) => (operation.state !== 'unavailable') === available)
+    .flatMap((operation) => operation.routes.map((route) => route.split(' ')[1]!));
+  // A path another method serves (POST /v1/auth/tokens beside GET) cannot be told apart by text.
+  const served = new Set(paths(true));
+  const unavailable = paths(false).filter((path) => !served.has(path));
+  const routes = unavailable.map((path) => [path, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w/-])')] as const);
+  const offenders: string[] = [];
+  const walk = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || ['node_modules', 'dist', 'build', '__pycache__'].includes(entry.name)) continue;
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) { walk(path); continue; }
+      if (!['.py', '.sh', '.mjs', '.cjs', '.js', '.ts'].includes(extname(entry.name))) continue;
+      const text = readFileSync(path, 'utf8');
+      for (const [route, pattern] of routes) if (pattern.test(text)) offenders.push(`${relative(root, path)} -> ${route}`);
+    }
+  };
+  for (const directory of ['scripts', 'sdks', 'hermes-plugin', 'integrations', 'docker']) walk(join(root, directory));
+  assert.ok(unavailable.includes('/v1/admin/prune'));
+  assert.deepEqual(offenders, []);
 });

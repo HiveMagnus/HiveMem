@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createHiveMemServer, type HiveMemServerOptions } from "../src/server.js";
 import { InMemoryHiveMemStore } from "../src/store.js";
 import { signToken } from "../src/auth.js";
@@ -133,7 +133,10 @@ test("Qdrant failures leave the response body out of the error and responses are
   }
 });
 
-test("each principal may keep only so many multimodal references and open negotiation jobs", () => {
+test("each principal may keep only so many multimodal references and open negotiation jobs", (t) => {
+  // A stopped clock: every negotiation below starts in the same millisecond, so the count cannot
+  // depend on how fast the calls run.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const store = new InMemoryHiveMemStore({ quotas: { multimodalReferencesPerPrincipal: 2, openNegotiationsPerPrincipal: 2 } });
   const first: AuthPrincipal = { agentId: "fixture-first", scopes: ["memories:write"], rawClaims: { role: "agent" } };
   const second: AuthPrincipal = { agentId: "fixture-second", scopes: ["memories:write"], rawClaims: { role: "agent" } };
@@ -158,4 +161,62 @@ test("each principal may keep only so many multimodal references and open negoti
   assert.deepEqual(principalQuotasFromEnv({}), { multimodalReferencesPerPrincipal: 1000, openNegotiationsPerPrincipal: 20 });
   assert.equal(principalQuotasFromEnv({ HIVEMEM_OPEN_NEGOTIATIONS_PER_PRINCIPAL: "0" }).openNegotiationsPerPrincipal, 0);
   for (const raw of ["-1", "1.5", "many"]) assert.throws(() => principalQuotasFromEnv({ HIVEMEM_MULTIMODAL_REFERENCES_PER_PRINCIPAL: raw }), /HIVEMEM_MULTIMODAL_REFERENCES_PER_PRINCIPAL/);
+});
+
+test("negotiations started in the same millisecond each queue their own job; a retried request does not", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const store = new InMemoryHiveMemStore();
+  const agent: AuthPrincipal = { agentId: "fixture-negotiator", scopes: ["memories:read", "memories:write"], rawClaims: { role: "agent" } };
+  const first = store.createNegotiation(agent, { memory_ids: ["fixture-a"] });
+  const second = store.createNegotiation(agent, { memory_ids: ["fixture-b"] });
+  assert.notEqual(first.job_id, second.job_id);
+  assert.notEqual(first.negotiation_id, second.negotiation_id);
+  // Each job scans the memories its own request named.
+  assert.deepEqual(store.getQueueJob(agent, String(first.job_id)).payload.memory_ids, ["fixture-a"]);
+  assert.deepEqual(store.getQueueJob(agent, String(second.job_id)).payload.memory_ids, ["fixture-b"]);
+
+  // A retry with the same Idempotency-Key replays the first answer; a new request is a new job.
+  await withServer({ store }, async (base) => {
+    const post = (headers: Record<string, string>) => fetch(`${base}/v1/memories/negotiations`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token(agent.agentId)}`, "content-type": "application/json", ...headers },
+      body: JSON.stringify({ memory_ids: ["fixture-c"] }),
+    }).then(async (response) => { assert.equal(response.status, 202); return await response.json() as { negotiation_id: string; job_id: string }; });
+    const original = await post({ "idempotency-key": "negotiation-retry" });
+    assert.deepEqual(await post({ "idempotency-key": "negotiation-retry" }), original);
+    const fresh = await post({});
+    assert.notEqual(fresh.job_id, original.job_id);
+    assert.notEqual(fresh.negotiation_id, original.negotiation_id);
+  });
+});
+
+/** Two same-millisecond store calls queue two jobs; over HTTP, a retried key replays and a new request queues anew. */
+async function assertSameMillisecondJobs(t: TestContext, path: string, status: number, call: (store: InMemoryHiveMemStore, agent: AuthPrincipal, body: Record<string, unknown>) => Record<string, unknown>, field: string): Promise<void> {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const store = new InMemoryHiveMemStore();
+  const agent: AuthPrincipal = { agentId: "fixture-requester", scopes: ["memories:read", "memories:write"], rawClaims: { role: "agent" } };
+  const first = call(store, agent, { [field]: "fixture-first" });
+  const second = call(store, agent, { [field]: "fixture-second" });
+  assert.notEqual(first.job_id, second.job_id);
+  // Each job keeps what its own request asked for.
+  assert.equal(store.getQueueJob(agent, String(first.job_id)).payload[field], "fixture-first");
+  assert.equal(store.getQueueJob(agent, String(second.job_id)).payload[field], "fixture-second");
+  await withServer({ store }, async (base) => {
+    const post = (headers: Record<string, string>) => fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token(agent.agentId)}`, "content-type": "application/json", ...headers },
+      body: JSON.stringify({ [field]: "fixture-retry" }),
+    }).then(async (response) => { assert.equal(response.status, status); return await response.json() as { job_id: string }; });
+    const original = await post({ "idempotency-key": "same-millisecond-retry" });
+    assert.deepEqual(await post({ "idempotency-key": "same-millisecond-retry" }), original);
+    assert.notEqual((await post({})).job_id, original.job_id);
+  });
+}
+
+test("whole-workspace consolidations started in the same millisecond each queue their own job", async (t) => {
+  await assertSameMillisecondJobs(t, "/v1/memories/consolidate", 200, (store, agent, body) => store.consolidateMemories(agent, body), "strategy");
+});
+
+test("forgetting reviews started in the same millisecond each queue their own job", async (t) => {
+  await assertSameMillisecondJobs(t, "/v1/memories/forgetting/review", 202, (store, agent, body) => store.scheduleForgettingReview(agent, body), "reason");
 });

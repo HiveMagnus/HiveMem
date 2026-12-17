@@ -11,6 +11,13 @@
   queue their own conflict scan. They used to share one job, so the second request's
   `memory_ids` were never scanned. A retry with the same `Idempotency-Key` still replays the
   first answer.
+- `POST /v1/memories/consolidate` without `memory_ids`: two requests for one workspace in the
+  same millisecond each queue their own job. They used to share one, and the second request's
+  `strategy` was lost. Requests that name `memory_ids` still share a pending job for the same
+  set, and `operation_id` and `Idempotency-Key` replays are unchanged.
+- `POST /v1/memories/forgetting/review`: two reviews of one workspace in the same millisecond
+  each queue their own job. They used to share one, and the second request's `reason` was
+  lost. A retry with the same `Idempotency-Key` still replays the first answer.
 - Semantic search finds Qdrant through the same settings as storage: `QDRANT_HOST` and
   `QDRANT_PORT` now stand in for an unset `HIVEMEM_QDRANT_HOST` and `HIVEMEM_QDRANT_PORT`
   there too, as ts-core/README.md documents. Before, semantic search used `127.0.0.1:6333`

@@ -1,5 +1,6 @@
 import { preferenceReconciliation } from "./preference-contract.js";
 import { requestFingerprint } from "./idempotency.js";
+import { canonicalJson, queueOperationReceiptKey } from "./operation-keys.js";
 import { semanticConfig, SemanticIndex } from "./semantic-index.js";
 import { MULTIMODAL_REFERENCE_METADATA_MAX_BYTES, principalQuotasFromEnv, QuotaExceededError, type PrincipalQuotas } from './quotas.js';
 import { actorCredentialAssignSchema, actorCredentialDigest, actorCredentialOperator, actorCredentialSchema, actorReceiptCipher, DEFAULT_RENEWAL_GRACE_SECONDS } from './actor-credentials.js';
@@ -38,6 +39,7 @@ import type {
   ConclusionKind,
   ConclusionRecord,
   ConclusionSearchResponse,
+  EmbedResponse,
   GraphEdge,
   GraphNeighborhoodResponse,
   GraphNode,
@@ -152,6 +154,13 @@ function oldestQueuedAge(jobs: readonly QueueJobRecord[], minimum = -Infinity): 
   return jobs.reduce((oldest, job) => Math.max(oldest, (now - Date.parse(job.created_at)) / 1000), minimum);
 }
 
+/** How many values pass `predicate`, without collecting them. */
+function countWhere<T>(values: Iterable<T>, predicate: (value: T) => boolean): number {
+  let count = 0;
+  for (const value of values) if (predicate(value)) count += 1;
+  return count;
+}
+
 function collectionFor(memory: MemoryRecord): string {
   return `${memory.scope}_${memory.type}`;
 }
@@ -230,11 +239,6 @@ function memoryCurrent(memory: MemoryRecord, at = Date.now()): boolean {
     && (!memory.valid_to || Date.parse(memory.valid_to) > at);
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
-  if (value !== null && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => JSON.stringify(key) + ':' + canonicalJson(entry)).join(',') + '}';
-  return JSON.stringify(value) ?? 'null';
-}
 function operationId(raw: JsonObject): string | undefined {
   if (raw.operation_id === undefined) return undefined;
   if (typeof raw.operation_id !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(raw.operation_id)) throw new ValidationError('Invalid operation_id');
@@ -274,13 +278,12 @@ function projectTag(projectId: string): string {
   return "project-" + createHash("sha256").update(projectId).digest("hex").slice(0, 20);
 }
 
-function tokenJaccard(left: string, right: string): number {
-  const leftTokens = new Set(tokenize(left));
-  const rightTokens = new Set(tokenize(right));
+/** Jaccard similarity of two token sets; two empty sets are identical. */
+function tokenSetJaccard(leftTokens: ReadonlySet<string>, rightTokens: ReadonlySet<string>): number {
   if (!leftTokens.size && !rightTokens.size) return 1;
   let overlap = 0;
   for (const token of leftTokens) if (rightTokens.has(token)) overlap += 1;
-  return overlap / Math.max(1, new Set([...leftTokens, ...rightTokens]).size);
+  return overlap / Math.max(1, leftTokens.size + rightTokens.size - overlap);
 }
 
 const relationshipTypes = ["supports", "contradicts", "updates", "duplicates", "causes", "part_of", "derived_from", "about_entity"] as const;
@@ -674,10 +677,6 @@ function parseMessageCreate(body: unknown): { message_id: string | null; role: M
     produce_memory: optionalBoolean(raw.produce_memory, "produce_memory") ?? true,
     memory_type: parseEnum(raw.memory_type, "memory_type", memoryTypes, "episodic"),
   };
-}
-
-function simpleEmbedding(text: string): number[] {
-  return deterministicEmbedding(text);
 }
 
 const maxConclusionSources = 100;
@@ -1834,8 +1833,22 @@ export class InMemoryHiveMemStore {
     let graphExpansions = 0;
     if (request.graph?.enabled && request.graph.max_hops === 1 && request.graph.max_expansions > 0) {
       const allowed = new Map(candidates.map((memory) => [memory.id, memory]));
+      // Built once per search: the memories naming each entity, and the relationships pointing at
+      // each memory, both in candidate order.
       const entityIndex = new Map<string, MemoryRecord[]>();
-      for (const memory of candidates) for (const entity of graphEntities(memory)) entityIndex.set(entity.id, [...(entityIndex.get(entity.id) ?? []), memory]);
+      const incoming = new Map<string, Array<{ source: MemoryRecord; relationship: MemoryRelationship }>>();
+      for (const memory of candidates) {
+        for (const entity of graphEntities(memory)) {
+          const linked = entityIndex.get(entity.id);
+          if (linked) linked.push(memory);
+          else entityIndex.set(entity.id, [memory]);
+        }
+        for (const relationship of memory.relationships) {
+          const sources = incoming.get(relationship.target_id);
+          if (sources) sources.push({ source: memory, relationship });
+          else incoming.set(relationship.target_id, [{ source: memory, relationship }]);
+        }
+      }
       const allowedTypes = request.graph.relationship_types ? new Set(request.graph.relationship_types) : null;
       for (const seed of lexical.slice(0, Math.max(1, clampLimit(request.limit, 10, 100) * 2))) {
         const neighbors: Array<{ memory: MemoryRecord; reason: "relationship" | "entity"; path: string[] }> = [];
@@ -1844,8 +1857,8 @@ export class InMemoryHiveMemStore {
           const target = allowed.get(relationship.target_id);
           if (target) neighbors.push({ memory: target, reason: "relationship", path: [seed.memory.id, relationship.type, target.id] });
         }
-        for (const source of candidates) for (const relationship of source.relationships) {
-          if (relationship.target_id !== seed.memory.id || (allowedTypes && !allowedTypes.has(relationship.type))) continue;
+        for (const { source, relationship } of incoming.get(seed.memory.id) ?? []) {
+          if (allowedTypes && !allowedTypes.has(relationship.type)) continue;
           neighbors.push({ memory: source, reason: "relationship", path: [seed.memory.id, `reverse:${relationship.type}`, source.id] });
         }
         for (const entity of graphEntities(seed.memory)) for (const target of entityIndex.get(entity.id) ?? []) {
@@ -1868,7 +1881,8 @@ export class InMemoryHiveMemStore {
     const graphRanks = rankMap(pool.filter((entry) => entry.reason !== "query").map((entry) => entry.memory));
     const confidenceRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => (b.effective_confidence ?? b.confidence) - (a.effective_confidence ?? a.confidence) || a.id.localeCompare(b.id)));
     const importanceRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id)));
-    const freshnessRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => Date.parse(b.observed_at ?? b.updated_at) - Date.parse(a.observed_at ?? a.updated_at) || a.id.localeCompare(b.id)));
+    const freshness = new Map(pool.map((entry) => [entry.memory.id, Date.parse(entry.memory.observed_at ?? entry.memory.updated_at)]));
+    const freshnessRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => freshness.get(b.id)! - freshness.get(a.id)! || a.id.localeCompare(b.id)));
     const rrf = (rank: number | undefined): number => rank ? 1 / (60 + rank) : 0;
     const scored = pool.map((entry) => {
       const lexicalRank = lexicalRanks.get(entry.memory.id);
@@ -1882,17 +1896,33 @@ export class InMemoryHiveMemStore {
     const diversity = request.diversity?.enabled === true;
     const lambda = request.diversity?.lambda ?? 0.8;
     const selectionCount = Math.min(scored.length, (request.offset ?? 0) + clampLimit(request.limit, 10, 100));
+    // Each memory is tokenized once, and each remaining candidate keeps its highest similarity to
+    // the memories chosen so far, so one pick compares every candidate with the last choice only.
+    const tokenSets = new Map<string, Set<string>>();
+    const tokensOf = (memory: MemoryRecord): Set<string> => {
+      let tokens = tokenSets.get(memory.id);
+      if (!tokens) { tokens = new Set(tokenize(memory.content)); tokenSets.set(memory.id, tokens); }
+      return tokens;
+    };
+    const maxSimilarity = new Map<string, number>();
     while (remaining.length && diverse.length < selectionCount) {
       let bestIndex = 0;
       let bestScore = Number.NEGATIVE_INFINITY;
       for (let index = 0; index < remaining.length; index += 1) {
         const candidate = remaining[index]!;
-        const similarity = diversity && diverse.length ? Math.max(...diverse.map((chosen) => tokenJaccard(chosen.memory.content, candidate.memory.content))) : 0;
+        const similarity = diversity && diverse.length ? maxSimilarity.get(candidate.memory.id)! : 0;
         const mmrScore = diversity ? lambda * (candidate.rrfScore / maxRrf) - (1 - lambda) * similarity : candidate.rrfScore / maxRrf;
         if (mmrScore > bestScore || (mmrScore === bestScore && candidate.memory.id < remaining[bestIndex]!.memory.id)) { bestIndex = index; bestScore = mmrScore; }
       }
       const chosen = remaining.splice(bestIndex, 1)[0]!;
       diverse.push({ ...chosen, mmrScore: bestScore });
+      if (diversity && diverse.length < selectionCount) {
+        const chosenTokens = tokensOf(chosen.memory);
+        for (const candidate of remaining) {
+          const similarity = tokenSetJaccard(chosenTokens, tokensOf(candidate.memory));
+          maxSimilarity.set(candidate.memory.id, Math.max(maxSimilarity.get(candidate.memory.id) ?? Number.NEGATIVE_INFINITY, similarity));
+        }
+      }
     }
     const historical = Boolean(request.as_of && Date.parse(request.as_of) < Date.now());
     const results = diverse.map((entry): SearchResult => {
@@ -2872,7 +2902,7 @@ export class InMemoryHiveMemStore {
     return record;
   }
 
-  embedTexts(body: unknown): { embeddings: number[][]; model: "hivemem-token-hash-v1"; dimensions: 768 } {
+  embedTexts(body: unknown): EmbedResponse {
     const raw = asJsonObject(body, "embed request");
     if (!Array.isArray(raw.texts) || raw.texts.length === 0 || raw.texts.length > 32 || raw.texts.some((text) => typeof text !== "string")) throw new ValidationError("texts must be an array of 1 to 32 strings");
     const texts = raw.texts as string[];
@@ -2880,24 +2910,25 @@ export class InMemoryHiveMemStore {
       if (text.length > 30000) throw new BadRequestError("Text at index " + index + " exceeds 30,000 character limit.");
       if (!text.trim()) throw new BadRequestError("Text at index " + index + " is empty or whitespace-only.");
     });
-    return { embeddings: texts.map(simpleEmbedding), model: "hivemem-token-hash-v1", dimensions: 768 };
+    return { embeddings: texts.map((text) => deterministicEmbedding(text)), model: "hivemem-token-hash-v1", dimensions: 768 };
   }
 
   /** Counts; with `agent_id`, each count is scoped to records that agent owns. */
   stats(params?: URLSearchParams): StatsResponse {
     const agentId = parseAgentIdFilter(params?.get("agent_id"), "agent_id");
     const owned = (item: { owner_agent_id: string }): boolean => !agentId || item.owner_agent_id === agentId;
+    const live = (item: { owner_agent_id: string; deleted_at?: string | null }): boolean => !item.deleted_at && owned(item);
     return {
       agents: agentId ? (this.agents.has(agentId) ? 1 : 0) : this.agents.size,
-      memories: [...this.memories.values()].filter((item) => !item.deleted_at && (!agentId || item.agent_id === agentId)).length,
-      sessions: [...this.sessions.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      workspaces: [...this.workspaces.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      queue_jobs: agentId ? [...this.queueJobs.values()].filter(owned).length : this.queueJobs.size,
-      webhooks: [...this.webhooks.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      webhook_deliveries: agentId ? [...this.webhookDeliveries.values()].filter(owned).length : this.webhookDeliveries.size,
-      conclusions: [...this.conclusions.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      episodes: [...this.episodes.values()].filter((item) => !item.deleted_at && owned(item)).length,
-      messages: [...this.messages.values()].filter((item) => !item.deleted_at && owned(item)).length,
+      memories: countWhere(this.memories.values(), (item) => !item.deleted_at && (!agentId || item.agent_id === agentId)),
+      sessions: countWhere(this.sessions.values(), live),
+      workspaces: countWhere(this.workspaces.values(), live),
+      queue_jobs: agentId ? countWhere(this.queueJobs.values(), owned) : this.queueJobs.size,
+      webhooks: countWhere(this.webhooks.values(), live),
+      webhook_deliveries: agentId ? countWhere(this.webhookDeliveries.values(), owned) : this.webhookDeliveries.size,
+      conclusions: countWhere(this.conclusions.values(), live),
+      episodes: countWhere(this.episodes.values(), live),
+      messages: countWhere(this.messages.values(), live),
     };
   }
 
@@ -4261,7 +4292,7 @@ export class InMemoryHiveMemStore {
     priority?: number;
     operation_id?: string | undefined;
   }): QueueJobRecord {
-    const receiptKey = input.operation_id ? this.operationReceiptKey(input.owner_agent_id, input.workspace_id, input.task_type, input.operation_id) : undefined;
+    const receiptKey = input.operation_id ? queueOperationReceiptKey(input.owner_agent_id, input.workspace_id, input.task_type, input.operation_id) : undefined;
     const fingerprint = createHash('sha256').update(canonicalJson({ task_type: input.task_type, workspace_id: input.workspace_id, payload: input.payload, session_id: input.session_id ?? null, peer_id: input.peer_id ?? null, observer_peer_id: input.observer_peer_id ?? null, observed_peer_id: input.observed_peer_id ?? null, priority: input.priority ?? 1 })).digest('hex');
     if (receiptKey) {
       const receipt = this.operations.get(receiptKey);
@@ -4273,8 +4304,11 @@ export class InMemoryHiveMemStore {
         throw new ConflictError('Operation receipt requires reconciliation');
       }
     }
-    const existing = !receiptKey && [...this.queueJobs.values()].find((job) => job.owner_agent_id === input.owner_agent_id && job.workspace_id === input.workspace_id && job.task_type === input.task_type && job.idempotency_key === input.idempotency_key && ["pending", "in_progress", "failed"].includes(job.status));
-    if (existing) return publicQueueJob(existing);
+    if (!receiptKey) {
+      for (const job of this.queueJobs.values()) {
+        if (job.owner_agent_id === input.owner_agent_id && job.workspace_id === input.workspace_id && job.task_type === input.task_type && job.idempotency_key === input.idempotency_key && ["pending", "in_progress", "failed"].includes(job.status)) return publicQueueJob(job);
+      }
+    }
     if (input.task_type === 'consolidation' && Array.isArray(input.payload.memory_ids)) for (const id of input.payload.memory_ids) {
       const memory = typeof id === 'string' ? this.memories.get(id) : undefined;
       if (!memory || memory.agent_id !== input.owner_agent_id || memory.workspace_id !== input.workspace_id || !this.currentMemory(memory)) throw new ForbiddenError('Consolidation sources must be current owned memories in the requested workspace');
@@ -4324,17 +4358,13 @@ export class InMemoryHiveMemStore {
     return job;
   }
 
-  private operationReceiptKey(owner: string, workspace: string, task: string, id: string): string {
-    return 'queue-operation:' + createHash('sha256').update(canonicalJson([owner, workspace, task, id])).digest('hex');
-  }
-
   getQueueOperation(principal: AuthPrincipal, id: string, params: URLSearchParams): QueueJobRecord {
     const workspace = params.get('workspace_id') ?? 'default';
     this.assertWorkspacePermission(principal, workspace, 'read');
     const task = params.get('task_type');
     if (task !== 'consolidation' && task !== 'dream') throw new ValidationError('task_type must be consolidation or dream');
     if (!/^[A-Za-z0-9._:-]{1,160}$/.test(id)) throw new ValidationError('Invalid operation_id');
-    const receipt = this.operations.get(this.operationReceiptKey(principal.agentId, workspace, task, id));
+    const receipt = this.operations.get(queueOperationReceiptKey(principal.agentId, workspace, task, id));
     if (!receipt) throw new NotFoundError('Operation not found');
     const live = typeof receipt.job_id === 'string' ? this.queueJobs.get(receipt.job_id) : undefined;
     if (live) return this.getQueueJob(principal, live.id);

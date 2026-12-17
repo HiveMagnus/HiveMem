@@ -1,8 +1,6 @@
 import { parseAccountLinks, linkedAccount, parseServiceLinks, linkedService, type AccountLink, type ServiceLink } from './account-links.js';
 import { LINKED_OPERATOR_CREDENTIAL, linkedOperatorId } from './linked-operator.js';
-import { maintenanceActive } from './release/runtime.js';
-import { metadata, findPackageRoot } from './release/runtime.js';
-const releaseMetadata = () => metadata(findPackageRoot(import.meta.url, '@hivemagnus/hivemem-server'));
+import { findPackageRoot, maintenanceActive, metadata } from './release/runtime.js';
 import type { JsonValue } from "./types.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { audienceServerId, configuredOathweaveServiceVerifier, configuredOathweaveVerifier, oathweaveAudience, type OathweaveIdentity, type OathweaveServiceIdentity } from "./identity.js";
@@ -50,6 +48,13 @@ export interface HiveMemServerOptions {
   searchRateLimitPerMinute?: number;
   /** How long a finished readiness run is reused, in milliseconds. Defaults to 1000. */
   readyCacheMs?: number;
+}
+
+/** This package's version and release, read from its package.json once (health probes report them). */
+let releaseMetadataCache: ReturnType<typeof metadata> | undefined;
+function releaseMetadata(): ReturnType<typeof metadata> {
+  releaseMetadataCache ??= metadata(findPackageRoot(import.meta.url, '@hivemagnus/hivemem-server'));
+  return releaseMetadataCache;
 }
 
 /** Body limit of `POST /v1/admin/workspaces/:id/import` (or HIVEMEM_MAX_BODY_BYTES when larger). */
@@ -376,6 +381,7 @@ type HealthPayload = Awaited<ReturnType<typeof healthPayload>>;
 async function healthPayload(store: InMemoryHiveMemStore) {
   const persistence = await store.persistenceHealth();
   const worker = store.workerHealth();
+  const capabilities = store.capabilities();
   const timestamp = new Date().toISOString();
   return {
     status: persistence.ready && worker.ready ? "ok" : "degraded",
@@ -384,12 +390,12 @@ async function healthPayload(store: InMemoryHiveMemStore) {
     ...releaseMetadata(),
     persistence,
     worker,
-    capabilities: store.capabilities(),
+    capabilities,
     timestamp,
     checks: [
       { name: "store", status: persistence.ready ? "pass" : "fail", message: persistence.mode },
       { name: "worker", status: worker.ready ? "pass" : "fail", message: worker.state },
-      { name: "embedding", status: "pass", message: store.capabilities().embedding },
+      { name: "embedding", status: "pass", message: capabilities.embedding },
     ],
   };
 }

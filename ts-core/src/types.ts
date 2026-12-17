@@ -246,7 +246,7 @@ export interface EpisodeMessagesResponse {
 
 export interface EmbedResponse {
   embeddings: number[][];
-  model: "nomic-embed-text-v1.5";
+  model: "hivemem-token-hash-v1";
   dimensions: 768;
 }
 

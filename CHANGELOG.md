@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Internal cleanup: diverse search and `/v1/context` select from thousands of memories in
+  milliseconds instead of seconds, with the same results; smaller dead-code and hygiene fixes.
+
 ## [1.20.0] - 2026-12-16
 
 - Add an opt-in Engineering Memory preview for synthetic repositories. It supports project grants, cited facts, task checkpoints and owner-reviewed lessons. The preview is disabled by default.

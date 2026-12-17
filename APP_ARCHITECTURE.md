@@ -166,6 +166,7 @@ ts-core/
   src/store.ts            In-memory domain store and access checks
   src/persistence.ts      Qdrant load, full and incremental checkpoints, journal replay, token-hash embedding
   src/tracked-map.ts      Record maps that mark changed keys for incremental checkpoints
+  src/operation-keys.ts   Canonical JSON and queue operation receipt keys (stored formats)
   src/semantic-index.ts   Optional semantic shadow index
   src/reasoning.ts        Deterministic local reasoning
   src/auth.ts             HS256 JWT signing and verification

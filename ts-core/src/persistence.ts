@@ -210,11 +210,12 @@ function stringArray(value: JsonValue | undefined): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+const relationshipTypes: ReadonlySet<string> = new Set(["supports", "contradicts", "updates", "duplicates", "causes", "part_of", "derived_from", "about_entity"]);
+
 function relationships(value: JsonValue | undefined): MemoryRecord["relationships"] {
   if (!Array.isArray(value)) return [];
-  const allowedTypes = new Set(["supports", "contradicts", "updates", "duplicates", "causes", "part_of", "derived_from", "about_entity"]);
   return value.flatMap((item) => {
-    if (!isRecord(item) || typeof item.target_id !== "string" || typeof item.type !== "string" || !allowedTypes.has(item.type)) return [];
+    if (!isRecord(item) || typeof item.target_id !== "string" || typeof item.type !== "string" || !relationshipTypes.has(item.type)) return [];
     return [{
       target_id: item.target_id,
       type: item.type as MemoryRecord["relationships"][number]["type"],
@@ -296,12 +297,6 @@ export class QdrantHiveMemPersistence implements HiveMemPersistence {
   private readonly knownCollections = new Set<string>();
   private recovering = false;
   private recoveredVectors = new Map<string, number[]>();
-
-  duplicateReport(): Array<{ id: string; copies: number }> {
-    const counts = new Map<string, number>();
-    for (const [collection, points] of this.persisted) if (isMemoryCollection(collection)) for (const item of points.values()) { const id = String(item.payload.id); counts.set(id, (counts.get(id) ?? 0) + 1); }
-    return [...counts].filter(([, copies]) => copies > 1).map(([id, copies]) => ({ id, copies }));
-  }
 
   // Engineering records are never hydrated into ordinary search, sessions or graph maps.
   async readEngineering(id:string):Promise<JsonObject|null>{
@@ -461,7 +456,7 @@ export class QdrantHiveMemPersistence implements HiveMemPersistence {
   }
 
   async save(snapshot: HiveMemSnapshot): Promise<void> {
-        const memoryCollections = new Map<string, QdrantPoint[]>();
+    const memoryCollections = new Map<string, QdrantPoint[]>();
     const priorMemories = new Map([...this.persisted].filter(([collection]) => isMemoryCollection(collection)).flatMap(([, items]) => [...items.values()]).filter((item) => typeof item.payload.id === "string").map((item) => [item.payload.id, item]));
     for (const memory of snapshot.memories) {
       const collection = memoryCollection(memory);
@@ -511,7 +506,9 @@ export class QdrantHiveMemPersistence implements HiveMemPersistence {
       const collection = memoryCollection(memory);
       const vector = this.recoveredVectors.get(memory.id) ?? this.priorVector(memory.id) ?? deterministicEmbedding(memory.content);
       const entry = point(collection, memory.id, recordPayload(memory), vector);
-      memoryPoints.set(collection, [...(memoryPoints.get(collection) ?? []), entry]);
+      const points = memoryPoints.get(collection);
+      if (points) points.push(entry);
+      else memoryPoints.set(collection, [entry]);
       targets.set(memory.id, { collection, pointId: entry.id });
       vectors.push([memory.id, vector]);
     }
@@ -523,7 +520,9 @@ export class QdrantHiveMemPersistence implements HiveMemPersistence {
     const markStale = (memoryId: string, keep?: { collection: string; pointId: string }) => {
       for (const [collection, pointId] of this.memoryLocations.get(memoryId) ?? []) {
         if (keep && keep.collection === collection && keep.pointId === pointId) continue;
-        stale.set(collection, [...(stale.get(collection) ?? []), pointId]);
+        const pointIds = stale.get(collection);
+        if (pointIds) pointIds.push(pointId);
+        else stale.set(collection, [pointId]);
       }
     };
     for (const id of delta.memories.deletes) markStale(id);
@@ -559,7 +558,8 @@ export class QdrantHiveMemPersistence implements HiveMemPersistence {
   }
 
   private async applyMetadata(collection: string, dimensions: number, points: QdrantPoint[], deletes: readonly string[]): Promise<void> {
-    const removed = deletes.map((id) => stablePointId(collection, id)).filter((pointId) => this.persisted.get(collection)?.has(pointId) && !points.some((entry) => entry.id === pointId));
+    const kept = new Set(points.map((entry) => entry.id));
+    const removed = deletes.map((id) => stablePointId(collection, id)).filter((pointId) => this.persisted.get(collection)?.has(pointId) && !kept.has(pointId));
     if (removed.length) await this.deletePoints(collection, removed);
     if (points.length) await this.ensureAndUpsert(collection, dimensions, points, false);
   }

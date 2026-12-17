@@ -274,13 +274,12 @@ function projectTag(projectId: string): string {
   return "project-" + createHash("sha256").update(projectId).digest("hex").slice(0, 20);
 }
 
-function tokenJaccard(left: string, right: string): number {
-  const leftTokens = new Set(tokenize(left));
-  const rightTokens = new Set(tokenize(right));
+/** Jaccard similarity of two token sets; two empty sets are identical. */
+function tokenSetJaccard(leftTokens: ReadonlySet<string>, rightTokens: ReadonlySet<string>): number {
   if (!leftTokens.size && !rightTokens.size) return 1;
   let overlap = 0;
   for (const token of leftTokens) if (rightTokens.has(token)) overlap += 1;
-  return overlap / Math.max(1, new Set([...leftTokens, ...rightTokens]).size);
+  return overlap / Math.max(1, leftTokens.size + rightTokens.size - overlap);
 }
 
 const relationshipTypes = ["supports", "contradicts", "updates", "duplicates", "causes", "part_of", "derived_from", "about_entity"] as const;
@@ -1834,8 +1833,22 @@ export class InMemoryHiveMemStore {
     let graphExpansions = 0;
     if (request.graph?.enabled && request.graph.max_hops === 1 && request.graph.max_expansions > 0) {
       const allowed = new Map(candidates.map((memory) => [memory.id, memory]));
+      // Built once per search: the memories naming each entity, and the relationships pointing at
+      // each memory, both in candidate order.
       const entityIndex = new Map<string, MemoryRecord[]>();
-      for (const memory of candidates) for (const entity of graphEntities(memory)) entityIndex.set(entity.id, [...(entityIndex.get(entity.id) ?? []), memory]);
+      const incoming = new Map<string, Array<{ source: MemoryRecord; relationship: MemoryRelationship }>>();
+      for (const memory of candidates) {
+        for (const entity of graphEntities(memory)) {
+          const linked = entityIndex.get(entity.id);
+          if (linked) linked.push(memory);
+          else entityIndex.set(entity.id, [memory]);
+        }
+        for (const relationship of memory.relationships) {
+          const sources = incoming.get(relationship.target_id);
+          if (sources) sources.push({ source: memory, relationship });
+          else incoming.set(relationship.target_id, [{ source: memory, relationship }]);
+        }
+      }
       const allowedTypes = request.graph.relationship_types ? new Set(request.graph.relationship_types) : null;
       for (const seed of lexical.slice(0, Math.max(1, clampLimit(request.limit, 10, 100) * 2))) {
         const neighbors: Array<{ memory: MemoryRecord; reason: "relationship" | "entity"; path: string[] }> = [];
@@ -1844,8 +1857,8 @@ export class InMemoryHiveMemStore {
           const target = allowed.get(relationship.target_id);
           if (target) neighbors.push({ memory: target, reason: "relationship", path: [seed.memory.id, relationship.type, target.id] });
         }
-        for (const source of candidates) for (const relationship of source.relationships) {
-          if (relationship.target_id !== seed.memory.id || (allowedTypes && !allowedTypes.has(relationship.type))) continue;
+        for (const { source, relationship } of incoming.get(seed.memory.id) ?? []) {
+          if (allowedTypes && !allowedTypes.has(relationship.type)) continue;
           neighbors.push({ memory: source, reason: "relationship", path: [seed.memory.id, `reverse:${relationship.type}`, source.id] });
         }
         for (const entity of graphEntities(seed.memory)) for (const target of entityIndex.get(entity.id) ?? []) {
@@ -1868,7 +1881,8 @@ export class InMemoryHiveMemStore {
     const graphRanks = rankMap(pool.filter((entry) => entry.reason !== "query").map((entry) => entry.memory));
     const confidenceRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => (b.effective_confidence ?? b.confidence) - (a.effective_confidence ?? a.confidence) || a.id.localeCompare(b.id)));
     const importanceRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => b.importance - a.importance || a.id.localeCompare(b.id)));
-    const freshnessRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => Date.parse(b.observed_at ?? b.updated_at) - Date.parse(a.observed_at ?? a.updated_at) || a.id.localeCompare(b.id)));
+    const freshness = new Map(pool.map((entry) => [entry.memory.id, Date.parse(entry.memory.observed_at ?? entry.memory.updated_at)]));
+    const freshnessRanks = rankMap(pool.map((entry) => entry.memory).sort((a, b) => freshness.get(b.id)! - freshness.get(a.id)! || a.id.localeCompare(b.id)));
     const rrf = (rank: number | undefined): number => rank ? 1 / (60 + rank) : 0;
     const scored = pool.map((entry) => {
       const lexicalRank = lexicalRanks.get(entry.memory.id);
@@ -1882,17 +1896,33 @@ export class InMemoryHiveMemStore {
     const diversity = request.diversity?.enabled === true;
     const lambda = request.diversity?.lambda ?? 0.8;
     const selectionCount = Math.min(scored.length, (request.offset ?? 0) + clampLimit(request.limit, 10, 100));
+    // Each memory is tokenized once, and each remaining candidate keeps its highest similarity to
+    // the memories chosen so far, so one pick compares every candidate with the last choice only.
+    const tokenSets = new Map<string, Set<string>>();
+    const tokensOf = (memory: MemoryRecord): Set<string> => {
+      let tokens = tokenSets.get(memory.id);
+      if (!tokens) { tokens = new Set(tokenize(memory.content)); tokenSets.set(memory.id, tokens); }
+      return tokens;
+    };
+    const maxSimilarity = new Map<string, number>();
     while (remaining.length && diverse.length < selectionCount) {
       let bestIndex = 0;
       let bestScore = Number.NEGATIVE_INFINITY;
       for (let index = 0; index < remaining.length; index += 1) {
         const candidate = remaining[index]!;
-        const similarity = diversity && diverse.length ? Math.max(...diverse.map((chosen) => tokenJaccard(chosen.memory.content, candidate.memory.content))) : 0;
+        const similarity = diversity && diverse.length ? maxSimilarity.get(candidate.memory.id)! : 0;
         const mmrScore = diversity ? lambda * (candidate.rrfScore / maxRrf) - (1 - lambda) * similarity : candidate.rrfScore / maxRrf;
         if (mmrScore > bestScore || (mmrScore === bestScore && candidate.memory.id < remaining[bestIndex]!.memory.id)) { bestIndex = index; bestScore = mmrScore; }
       }
       const chosen = remaining.splice(bestIndex, 1)[0]!;
       diverse.push({ ...chosen, mmrScore: bestScore });
+      if (diversity && diverse.length < selectionCount) {
+        const chosenTokens = tokensOf(chosen.memory);
+        for (const candidate of remaining) {
+          const similarity = tokenSetJaccard(chosenTokens, tokensOf(candidate.memory));
+          maxSimilarity.set(candidate.memory.id, Math.max(maxSimilarity.get(candidate.memory.id) ?? Number.NEGATIVE_INFINITY, similarity));
+        }
+      }
     }
     const historical = Boolean(request.as_of && Date.parse(request.as_of) < Date.now());
     const results = diverse.map((entry): SearchResult => {

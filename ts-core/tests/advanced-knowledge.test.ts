@@ -129,6 +129,22 @@ test('high-overlap retrieval bounds selection work to the requested page', () =>
   assert.deepEqual(store.search(admin, { query: 'hermes hivemem common marker', workspace_id: 'overlap', scope: 'private', limit: 8, diversity: { enabled: true, lambda: 0.8 } }, false).results.map((result) => result.memory.id), diverse.results.map((result) => result.memory.id));
 });
 
+test('diverse retrieval ranks a near duplicate below a less similar memory', () => {
+  const store = new InMemoryHiveMemStore();
+  store.createWorkspace(admin, { workspace_id: 'mmr', title: 'MMR' });
+  const write = (content: string, rank: number, observedAt: string) => store.createMemory(admin, { content, type: 'semantic', scope: 'private', workspace_id: 'mmr', importance: rank, confidence: rank, observed_at: observedAt });
+  const best = write('alpha beta gamma one', 0.9, '2026-03-03T00:00:00.000Z');
+  const nearDuplicate = write('alpha beta one', 0.8, '2026-03-02T00:00:00.000Z');
+  const distinct = write('gamma delta epsilon', 0.7, '2026-03-01T00:00:00.000Z');
+  const order = (diversity?: { enabled: boolean; lambda: number }) => store.search(admin, { query: 'alpha beta gamma', workspace_id: 'mmr', limit: 3, ...(diversity ? { diversity } : {}) }, false).results.map((result) => result.memory.id);
+
+  assert.deepEqual(order(), [best.id, nearDuplicate.id, distinct.id]);
+  // Each pick weighs a candidate against its most similar earlier pick: the near duplicate shares
+  // three of four tokens with the first result, the distinct memory one of six.
+  assert.deepEqual(order({ enabled: true, lambda: 0.5 }), [best.id, distinct.id, nearDuplicate.id]);
+  assert.deepEqual(order({ enabled: true, lambda: 1 }), [best.id, nearDuplicate.id, distinct.id]);
+});
+
 test('knowledge source synchronization is exposed through the existing authenticated HTTP service', async () => {
   const secret = 'advanced_knowledge_test_secret_32_bytes';
   const store = new InMemoryHiveMemStore();

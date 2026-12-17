@@ -4303,8 +4303,11 @@ export class InMemoryHiveMemStore {
         throw new ConflictError('Operation receipt requires reconciliation');
       }
     }
-    const existing = !receiptKey && [...this.queueJobs.values()].find((job) => job.owner_agent_id === input.owner_agent_id && job.workspace_id === input.workspace_id && job.task_type === input.task_type && job.idempotency_key === input.idempotency_key && ["pending", "in_progress", "failed"].includes(job.status));
-    if (existing) return publicQueueJob(existing);
+    if (!receiptKey) {
+      for (const job of this.queueJobs.values()) {
+        if (job.owner_agent_id === input.owner_agent_id && job.workspace_id === input.workspace_id && job.task_type === input.task_type && job.idempotency_key === input.idempotency_key && ["pending", "in_progress", "failed"].includes(job.status)) return publicQueueJob(job);
+      }
+    }
     if (input.task_type === 'consolidation' && Array.isArray(input.payload.memory_ids)) for (const id of input.payload.memory_ids) {
       const memory = typeof id === 'string' ? this.memories.get(id) : undefined;
       if (!memory || memory.agent_id !== input.owner_agent_id || memory.workspace_id !== input.workspace_id || !this.currentMemory(memory)) throw new ForbiddenError('Consolidation sources must be current owned memories in the requested workspace');

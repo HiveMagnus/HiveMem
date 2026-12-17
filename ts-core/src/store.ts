@@ -2443,16 +2443,19 @@ export class InMemoryHiveMemStore {
         if (queued.owner_agent_id === principal.agentId && queued.task_type === "conflict_scan" && queued.work_unit_key.startsWith("negotiation:") && (queued.status === "pending" || queued.status === "in_progress")) open += 1;
       if (open >= limit) throw new QuotaExceededError(`This account already has ${limit} negotiation jobs waiting; let them finish or cancel one`);
     }
+    // Each request is its own negotiation, so its job is keyed by the negotiation's ID: two started
+    // in the same millisecond stay two jobs. A retried request replays through Idempotency-Key.
+    const negotiationId = randomUUID();
     const job = this.enqueueJob({
       task_type: "conflict_scan",
-      work_unit_key: "negotiation:" + workspaceId + ":" + nowIso(),
+      work_unit_key: "negotiation:" + workspaceId + ":" + negotiationId,
       payload: { workspace_id: workspaceId, memory_ids: Array.isArray(raw.memory_ids) ? raw.memory_ids.filter((id): id is string => typeof id === "string") : [] },
       owner_agent_id: principal.agentId,
       workspace_id: workspaceId,
-      idempotency_key: "negotiation:" + workspaceId + ":" + nowIso(),
+      idempotency_key: "negotiation:" + workspaceId + ":" + negotiationId,
       priority: 0,
     });
-    return { negotiation_id: randomUUID(), job_id: job.id, status: job.status, workspace_id: workspaceId };
+    return { negotiation_id: negotiationId, job_id: job.id, status: job.status, workspace_id: workspaceId };
   }
 
   createMultimodalReference(principal: AuthPrincipal, body: unknown): Record<string, unknown> {
@@ -4293,7 +4296,8 @@ export class InMemoryHiveMemStore {
     operation_id?: string | undefined;
   }): QueueJobRecord {
     const receiptKey = input.operation_id ? queueOperationReceiptKey(input.owner_agent_id, input.workspace_id, input.task_type, input.operation_id) : undefined;
-    const fingerprint = createHash('sha256').update(canonicalJson({ task_type: input.task_type, workspace_id: input.workspace_id, payload: input.payload, session_id: input.session_id ?? null, peer_id: input.peer_id ?? null, observer_peer_id: input.observer_peer_id ?? null, observed_peer_id: input.observed_peer_id ?? null, priority: input.priority ?? 1 })).digest('hex');
+    // Only an operation_id receipt compares payloads, so only then is the payload hashed.
+    const fingerprint = receiptKey === undefined ? "" : createHash('sha256').update(canonicalJson({ task_type: input.task_type, workspace_id: input.workspace_id, payload: input.payload, session_id: input.session_id ?? null, peer_id: input.peer_id ?? null, observer_peer_id: input.observer_peer_id ?? null, observed_peer_id: input.observed_peer_id ?? null, priority: input.priority ?? 1 })).digest('hex');
     if (receiptKey) {
       const receipt = this.operations.get(receiptKey);
       if (receipt) {

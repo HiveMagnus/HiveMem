@@ -1,5 +1,6 @@
 import { preferenceReconciliation } from "./preference-contract.js";
 import { requestFingerprint } from "./idempotency.js";
+import { canonicalJson, queueOperationReceiptKey } from "./operation-keys.js";
 import { semanticConfig, SemanticIndex } from "./semantic-index.js";
 import { MULTIMODAL_REFERENCE_METADATA_MAX_BYTES, principalQuotasFromEnv, QuotaExceededError, type PrincipalQuotas } from './quotas.js';
 import { actorCredentialAssignSchema, actorCredentialDigest, actorCredentialOperator, actorCredentialSchema, actorReceiptCipher, DEFAULT_RENEWAL_GRACE_SECONDS } from './actor-credentials.js';
@@ -238,11 +239,6 @@ function memoryCurrent(memory: MemoryRecord, at = Date.now()): boolean {
     && (!memory.valid_to || Date.parse(memory.valid_to) > at);
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
-  if (value !== null && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => JSON.stringify(key) + ':' + canonicalJson(entry)).join(',') + '}';
-  return JSON.stringify(value) ?? 'null';
-}
 function operationId(raw: JsonObject): string | undefined {
   if (raw.operation_id === undefined) return undefined;
   if (typeof raw.operation_id !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(raw.operation_id)) throw new ValidationError('Invalid operation_id');
@@ -4296,7 +4292,7 @@ export class InMemoryHiveMemStore {
     priority?: number;
     operation_id?: string | undefined;
   }): QueueJobRecord {
-    const receiptKey = input.operation_id ? this.operationReceiptKey(input.owner_agent_id, input.workspace_id, input.task_type, input.operation_id) : undefined;
+    const receiptKey = input.operation_id ? queueOperationReceiptKey(input.owner_agent_id, input.workspace_id, input.task_type, input.operation_id) : undefined;
     const fingerprint = createHash('sha256').update(canonicalJson({ task_type: input.task_type, workspace_id: input.workspace_id, payload: input.payload, session_id: input.session_id ?? null, peer_id: input.peer_id ?? null, observer_peer_id: input.observer_peer_id ?? null, observed_peer_id: input.observed_peer_id ?? null, priority: input.priority ?? 1 })).digest('hex');
     if (receiptKey) {
       const receipt = this.operations.get(receiptKey);
@@ -4362,17 +4358,13 @@ export class InMemoryHiveMemStore {
     return job;
   }
 
-  private operationReceiptKey(owner: string, workspace: string, task: string, id: string): string {
-    return 'queue-operation:' + createHash('sha256').update(canonicalJson([owner, workspace, task, id])).digest('hex');
-  }
-
   getQueueOperation(principal: AuthPrincipal, id: string, params: URLSearchParams): QueueJobRecord {
     const workspace = params.get('workspace_id') ?? 'default';
     this.assertWorkspacePermission(principal, workspace, 'read');
     const task = params.get('task_type');
     if (task !== 'consolidation' && task !== 'dream') throw new ValidationError('task_type must be consolidation or dream');
     if (!/^[A-Za-z0-9._:-]{1,160}$/.test(id)) throw new ValidationError('Invalid operation_id');
-    const receipt = this.operations.get(this.operationReceiptKey(principal.agentId, workspace, task, id));
+    const receipt = this.operations.get(queueOperationReceiptKey(principal.agentId, workspace, task, id));
     if (!receipt) throw new NotFoundError('Operation not found');
     const live = typeof receipt.job_id === 'string' ? this.queueJobs.get(receipt.job_id) : undefined;
     if (live) return this.getQueueJob(principal, live.id);

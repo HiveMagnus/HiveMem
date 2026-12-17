@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { queueOperationReceiptKey } from "./operation-keys.js";
 import type { HiveMemSnapshot, PersistedAgentRecord } from "./persistence.js";
 import type { JsonObject, JsonValue } from "./types.js";
 
@@ -138,16 +138,6 @@ function zeroCounts(): AgentRenameCounts {
 /** Operation kinds whose owner field controls who may read or replay them. */
 const OWNED_OPERATION_KINDS = new Set(["queue-operation", "consolidation-run", "multimodal-reference"]);
 
-/** The receipt key HiveMem stores a queue operation under (InMemoryHiveMemStore.operationReceiptKey). */
-export function queueOperationReceiptKey(owner: string, workspace: string, task: string, id: string): string {
-  return "queue-operation:" + createHash("sha256").update(canonicalJson([owner, workspace, task, id])).digest("hex");
-}
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
-  if (value !== null && typeof value === "object") return "{" + Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => JSON.stringify(key) + ":" + canonicalJson(entry)).join(",") + "}";
-  return JSON.stringify(value) ?? "null";
-}
 
 function isObject(value: JsonValue | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);

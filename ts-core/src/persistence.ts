@@ -297,12 +297,6 @@ export class QdrantHiveMemPersistence implements HiveMemPersistence {
   private recovering = false;
   private recoveredVectors = new Map<string, number[]>();
 
-  duplicateReport(): Array<{ id: string; copies: number }> {
-    const counts = new Map<string, number>();
-    for (const [collection, points] of this.persisted) if (isMemoryCollection(collection)) for (const item of points.values()) { const id = String(item.payload.id); counts.set(id, (counts.get(id) ?? 0) + 1); }
-    return [...counts].filter(([, copies]) => copies > 1).map(([id, copies]) => ({ id, copies }));
-  }
-
   // Engineering records are never hydrated into ordinary search, sessions or graph maps.
   async readEngineering(id:string):Promise<JsonObject|null>{
     const collection="_engineering_v1";

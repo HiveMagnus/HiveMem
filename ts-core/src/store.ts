@@ -38,6 +38,7 @@ import type {
   ConclusionKind,
   ConclusionRecord,
   ConclusionSearchResponse,
+  EmbedResponse,
   GraphEdge,
   GraphNeighborhoodResponse,
   GraphNode,
@@ -2898,7 +2899,7 @@ export class InMemoryHiveMemStore {
     return record;
   }
 
-  embedTexts(body: unknown): { embeddings: number[][]; model: "hivemem-token-hash-v1"; dimensions: 768 } {
+  embedTexts(body: unknown): EmbedResponse {
     const raw = asJsonObject(body, "embed request");
     if (!Array.isArray(raw.texts) || raw.texts.length === 0 || raw.texts.length > 32 || raw.texts.some((text) => typeof text !== "string")) throw new ValidationError("texts must be an array of 1 to 32 strings");
     const texts = raw.texts as string[];

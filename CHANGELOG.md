@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-17
+
+Bug fixes and faster ranking. No storage migration, no new settings and no SDK change (the
+TypeScript and Python SDKs stay at 1.8.0).
+
+### Changed
+
 - Internal cleanup: diverse search and `/v1/context` select from thousands of memories in
   milliseconds instead of seconds, with the same results; smaller dead-code and hygiene fixes.
 

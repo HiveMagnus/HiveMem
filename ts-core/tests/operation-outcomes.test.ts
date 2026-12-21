@@ -88,6 +88,7 @@ test('queue controls reject impossible transitions and runbooks target real perm
   const job = store.snapshot().queueJobs[0]!; const server = await serve(store);
   try {
     const runbook = await (await server.request('GET', '/dashboard/api/queue/jobs/' + job.id + '/runbook')).json() as { actions: string[]; curl: string };
+    assert.deepEqual(await (await server.request('GET', '/v1/queue/jobs/' + job.id + '/runbook')).json(), runbook);
     assert.ok(runbook.actions.includes('run')); assert.ok(!runbook.actions.includes('retry'));
     assert.ok(runbook.curl.includes('/v1/queue/jobs/' + job.id + '/run')); assert.ok(!runbook.curl.includes('untrusted'));
     assert.equal((await server.request('POST', '/v1/queue/jobs/' + job.id + '/retry')).status, 409);
@@ -97,6 +98,7 @@ test('queue controls reject impossible transitions and runbooks target real perm
     assert.equal((await server.request('DELETE', '/v1/queue/jobs/' + job.id)).status, 409);
     assert.deepEqual(store.snapshot(), before);
     const finished = await (await server.request('GET', '/dashboard/api/queue/jobs/' + job.id + '/runbook')).json() as { actions: string[]; curl: string };
+    assert.deepEqual(await (await server.request('GET', '/v1/queue/jobs/' + job.id + '/runbook')).json(), finished);
     assert.deepEqual(finished.actions, ['inspect', 'copy_curl']); assert.ok(finished.curl.includes('--request GET'));
   } finally { await server.close(); }
 });

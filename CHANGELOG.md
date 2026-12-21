@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Bearer clients can read memory options, memory details with permitted job
+  summaries and per-agent memory pages. Combined reads check both resource
+  scopes. Existing dashboard cookie permissions remain unchanged.
+- `GET /v1/queue/jobs/{id}/runbook` exposes job details, logs and available actions
+  to authorized queue readers without a dashboard cookie. The existing cookie
+  route remains available. See the [migration map](HIVEMEM_API.md#dashboard-migration-map).
+
 ## [1.20.1] - 2026-12-17
 
 Bug fixes and faster ranking. No storage migration, no new settings and no SDK change (the

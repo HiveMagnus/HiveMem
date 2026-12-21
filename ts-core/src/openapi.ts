@@ -462,6 +462,13 @@ export function buildHiveMemOpenApiSpec(): Record<string, unknown> {
           { name: "agent_id", in: "query", schema: { type: "string", pattern: "^[a-z0-9_-]{2,32}$" } },
         ] },
       },
+      "/v1/memory-options": {
+        get: browserOperation("List visible memory tags, agents and allowed values (memories:read)", "MemoryOptions"),
+      },
+      "/v1/memories/{id}/detail": {
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        get: browserOperation("Inspect memory provenance, relationships and permitted jobs (memories:read and queue:read)", "MemoryDetail"),
+      },
       "/v1/memories/{id}": {
         get: { ...browserOperation("Get memory; include_history=true also returns a superseded version", "MemoryRecord"), parameters: [
           { name: "include_history", in: "query", schema: { type: "boolean" } },
@@ -630,6 +637,10 @@ export function buildHiveMemOpenApiSpec(): Record<string, unknown> {
           "MemoryQueueJob",
         ),
       },
+      "/v1/queue/jobs/{id}/runbook": {
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        get: browserOperation("Read a permitted job and available actions without running work", "MemoryQueueRunbook"),
+      },
       "/v1/queue/jobs/{id}/retry": {
         post: browserOperation(
           "Retry failed work after inspection",
@@ -658,6 +669,15 @@ export function buildHiveMemOpenApiSpec(): Record<string, unknown> {
       "/v1/agents": {
         get: browserArrayOperation("List agents", "MemoryAgent"),
         post: operation("Register agent"),
+      },
+      "/v1/agents/{agentId}/memories": {
+        parameters: [
+          { name: "agentId", in: "path", required: true, schema: { type: "string" } },
+          { name: "workspace_id", in: "query", schema: { type: "string", default: "*" }, description: "Select an authorized workspace. Wildcard requires an unrestricted administrator." },
+          { name: "offset", in: "query", schema: { type: "integer", minimum: 0, default: 0 } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 10 } },
+        ],
+        get: browserOperation("Page through readable memories for an agent (agents:read and memories:read)", "AgentMemoryPage"),
       },
       "/v1/agents/{agentId}": {
         parameters: [

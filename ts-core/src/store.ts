@@ -3257,7 +3257,7 @@ export class InMemoryHiveMemStore {
   }
 
   describeMemory(principal: AuthPrincipal, id: string): Record<string, unknown> {
-    const memory = this.getMemory(principal, id);
+    const memory = this.dashboardMemory(principal, id);
     const related = memory.relationships.flatMap((relation) => {
       const target = this.memories.get(relation.target_id);
       return target && target.workspace_id === memory.workspace_id && this.currentMemory(target) && canRead(target, principal) ? [target] : [];

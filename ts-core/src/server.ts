@@ -225,7 +225,6 @@ function cookieValue(request: IncomingMessage, name: string): string | undefined
 
 /** Compatibility routes with no `/v1` twin, and the scope each needs. */
 const DASHBOARD_ONLY_SCOPES: Readonly<Record<string, string>> = {
-  "GET /dashboard/api/memory-options": "memories:read",
   "GET /dashboard/api/command-palette": "memories:read",
   "POST /dashboard/api/search/explain": "memories:read",
 };
@@ -341,7 +340,7 @@ function requiredScope(method: string, pathname: string): string | null {
     return method === "GET" ? "memories:read" : "memories:write";
   }
   if (pathname.startsWith("/v1/webhooks")) return method === "GET" ? "webhooks:read" : "webhooks:write";
-  if (pathname === "/v1/stats") return "memories:read";
+  if (pathname === "/v1/stats" || (method === "GET" && pathname === "/v1/memory-options")) return "memories:read";
   if (pathname === "/v1/embed" || pathname.startsWith("/v1/lifecycle") || pathname.startsWith("/v1/reasoning")) return "memories:write";
   return null;
 }
@@ -374,6 +373,16 @@ function pagination(searchParams: URLSearchParams, defaultLimit: number, maxLimi
 
 function paged<T>(items: readonly T[], offset: number, limit: number): { results: T[]; total: number; offset: number; limit: number } {
   return { results: items.slice(offset, offset + limit), total: items.length, offset, limit };
+}
+
+function agentMemoryPage(store: InMemoryHiveMemStore, principal: AuthPrincipal, agentId: string, params: URLSearchParams) {
+  const { offset, limit } = pagination(params, 10, 100);
+  return {
+    ...paged(store.listAgentMemories(principal, agentId, params), offset, limit),
+    agent_id: agentId,
+    is_own: agentId === principal.agentId,
+    can_modify: agentId === principal.agentId || principal.rawClaims.role === "admin",
+  };
 }
 
 type HealthPayload = Awaited<ReturnType<typeof healthPayload>>;
@@ -948,14 +957,7 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         const principal = dashboardCookieAuth(request, response, requestId, jwtSecret, isRevoked, store);
         const dashboardAgentMemoriesId = url.pathname.endsWith("/memories") ? pathId(url.pathname.slice(0, -"/memories".length), "/dashboard/api/agents/") : undefined;
         if (dashboardAgentMemoriesId && method === "GET") {
-          const { offset, limit } = pagination(url.searchParams, 10, 100);
-          const memories = store.listAgentMemories(principal, dashboardAgentMemoriesId, url.searchParams);
-          await sendJson(response, 200, {
-            ...paged(memories, offset, limit),
-            agent_id: dashboardAgentMemoriesId,
-            is_own: dashboardAgentMemoriesId === principal.agentId,
-            can_modify: dashboardAgentMemoriesId === principal.agentId || principal.rawClaims.role === "admin",
-          });
+          await sendJson(response, 200, agentMemoryPage(store, principal, dashboardAgentMemoriesId, url.searchParams));
           return;
         }
       }
@@ -973,7 +975,6 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         }
         const dashboardDetailId = url.pathname.endsWith("/detail") ? pathId(url.pathname.slice(0, -"/detail".length), "/dashboard/api/memories/") : undefined;
         if (dashboardDetailId && method === "GET") {
-          store.dashboardMemory(principal, dashboardDetailId);
           await sendJson(response, 200, store.describeMemory(principal, dashboardDetailId));
           return;
         }
@@ -1284,6 +1285,13 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         }
       }
 
+      const agentMemoriesId = url.pathname.endsWith("/memories") ? pathId(url.pathname.slice(0, -"/memories".length), "/v1/agents/") : undefined;
+      if (agentMemoriesId && method === "GET") {
+        // The agent inventory permission alone does not authorize reading memory contents.
+        requireScope(principal, "memories:read");
+        await sendJson(response, 200, agentMemoryPage(store, principal, agentMemoriesId, url.searchParams));
+        return;
+      }
       if (url.pathname.startsWith("/v1/agents")) {
         const parts = pathParts(url.pathname);
         if (method === "POST" && parts.length === 3 && parts[2] === "register") {
@@ -1525,6 +1533,17 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         return;
       }
 
+      if (method === "GET" && url.pathname === "/v1/memory-options") {
+        await sendJson(response, 200, store.dashboardMemoryOptions(principal));
+        return;
+      }
+      const memoryDetailId = url.pathname.endsWith("/detail") ? pathId(url.pathname.slice(0, -"/detail".length), "/v1/memories/") : undefined;
+      if (memoryDetailId && method === "GET") {
+        // This combined response includes job summaries, even for non-administrators.
+        requireScope(principal, "queue:read");
+        await sendJson(response, 200, store.describeMemory(principal, memoryDetailId));
+        return;
+      }
       const memoryDiffId = url.pathname.endsWith("/diff") ? pathId(url.pathname.slice(0, -"/diff".length), "/v1/memories/") : undefined;
       if (memoryDiffId && method === "GET") {
         await sendJson(response, 200, store.memoryDiff(principal, memoryDiffId));
@@ -1596,6 +1615,11 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
       const queueRunId = url.pathname.endsWith("/run") ? pathId(url.pathname.slice(0, -"/run".length), "/v1/queue/jobs/") : undefined;
       if (queueRunId && method === "POST") {
         await sendJson(response, 200, await store.runQueueJob(principal, queueRunId));
+        return;
+      }
+      const queueRunbookId = url.pathname.endsWith("/runbook") ? pathId(url.pathname.slice(0, -"/runbook".length), "/v1/queue/jobs/") : undefined;
+      if (queueRunbookId && method === "GET") {
+        await sendJson(response, 200, queueRunbook(store.getQueueJob(principal, queueRunbookId), principal));
         return;
       }
       const queueJobId = pathId(url.pathname, "/v1/queue/jobs/");

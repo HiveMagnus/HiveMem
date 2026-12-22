@@ -23,6 +23,7 @@ import { defaultCodeForStatus, defaultMessageForStatus, isHiveError } from "@hiv
 import { PrincipalRateLimiter, rateLimitedPath, searchRateLimitFromEnv } from "./rate-limit.js";
 import { authorizeHiveAdminProvisioning, hiveAdminProvisioningConfig, HiveAdminProvisioningError, HIVE_ADMIN_PROVISIONING_MAX_BYTES, HIVE_ADMIN_PROVISIONING_PATH, isHiveAdminProvisioningOperationId, parseHiveAdminProvisioningRequest } from "./hive-admin-provisioning.js";
 
+import { DashboardUsage } from "./dashboard-usage.js";
 import { EngineeringStore, type EngineeringBackend } from "./engineering/store.js";
 export interface HiveMemServerOptions {
   engineering?: { directory:string; backend:EngineeringBackend };
@@ -589,6 +590,7 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
   const searchLimiter = new PrincipalRateLimiter(options.searchRateLimitPerMinute ?? searchRateLimitFromEnv(process.env.HIVEMEM_SEARCH_RATE_LIMIT_PER_MINUTE));
   const revocations = new TokenRevocationStore(options.revocationFilePath ?? process.env.HIVEMEM_REVOCATION_FILE);
   const isRevoked = (jti: string) => revocations.has(jti);
+  const dashboardUsage = new DashboardUsage();
   const metricsToken = options.metricsToken ?? (process.env.HIVEMEM_METRICS_TOKEN || undefined);
   const metricsAllowLoopback = options.metricsAllowLoopback ?? process.env.HIVEMEM_METRICS_ALLOW_LOOPBACK === "true";
   const adminProvisioning = hiveAdminProvisioningConfig(options.adminProvisioningSecret ?? process.env.HIVE_ADMIN_PROVISIONING_SECRET,
@@ -621,7 +623,12 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
 
   const handle = async (request: IncomingMessage, response: ServerResponse, requestId: string): Promise<void> => {
     try {
-      if(maintenanceActive(new URL(request.url || '/', 'http://localhost').pathname)){await sendJson(response,503,{error:'Hive is undergoing maintenance'});return;}
+      const path = new URL(request.url || "/", "http://localhost").pathname;
+      dashboardUsage.observe(response, request.method ?? "GET", path);
+      if (maintenanceActive(path)) {
+        await sendJson(response, 503, { error: "Hive is undergoing maintenance" });
+        return;
+      }
       (request as IncomingMessage & { hiveMaxBodyBytes?: number }).hiveMaxBodyBytes = maxBodyBytes;
       const host = request.headers.host ?? "localhost";
       const url = new URL(request.url ?? "/", `http://${host}`);
@@ -703,7 +710,7 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
 
       if (method === "GET" && url.pathname === "/metrics") {
         authorizeMetrics(request, { jwtSecret, isRevoked, store, metricsToken, metricsAllowLoopback });
-        sendText(response, 200, "text/plain; version=0.0.4; charset=utf-8", store.metricsText());
+        sendText(response, 200, "text/plain; version=0.0.4; charset=utf-8", store.metricsText() + dashboardUsage.metricsText());
         return;
       }
 

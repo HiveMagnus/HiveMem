@@ -256,6 +256,14 @@ multiply Qdrant probes and queue scans.
 
 ### Dashboard migration map
 
+The dashboard placeholder, login and cookie API are deprecated. A `Link` header
+with `rel="deprecation"` points here on dashboard responses, including refusals.
+Existing clients can keep using them during migration. No removal date is set.
+Before retiring a method, ship and announce the replacement, verify each supported
+caller has migrated and test old clients and rollback. Check direct and proxied
+use, including scheduled jobs and restore tools. Keep a method available if traffic
+is unexplained or coverage is incomplete. Breaking removals require a major release.
+
 `GET /dashboard` and `GET /dashboard/memories/{memory_id}` return only a placeholder.
 `POST /dashboard/login` verifies a native token and sets the `hivemem_dash` cookie.
 Use a bearer token directly for the product API. HiveXUI uses the configured HiveMem
@@ -266,6 +274,16 @@ apply to both columns. Two combined direct reads require an additional scope, as
 noted below. Resource access, workspace grants and administrator checks still apply. Preserve the query and request body unless the migration notes
 say otherwise. Check the documented idempotency rules before retrying direct writes.
 A missing replacement blocks retirement of that workflow.
+
+Track completed requests with `hivemem_ts_dashboard_requests_total` on the
+[protected metrics endpoint](#metrics). Its only labels are `method`, `route`
+and `outcome`. A `*` in a route stands for any identifier. Unrecognized paths
+share the `other` bucket and unrecognized methods use `OTHER`. To check a scrape,
+compare the `GET`, `/dashboard/api/memory-options`, `success` count before and
+after a request with a valid reader cookie. Review `unauthorized`, `forbidden`
+and other failures separately. Counts reset when the server restarts. A request
+via Emberpath can register at both services, so compare their counters separately.
+Zero traffic during a scrape window leaves occasional recovery clients unverified.
 
 | Method | Compatibility route | Direct route | Scope | Migration notes |
 | --- | --- | --- | --- | --- |
@@ -1529,11 +1547,14 @@ The example is shortened: `worker` and `capabilities` carry more fields, and rel
 (`hivemem-token-hash-v1`); the server loads no model file. With `HIVEMEM_EMBEDDING_ENDPOINT`
 configured, `capabilities.retrieval` is `lexical-and-configured-semantic`.
 
+### Metrics
+
 ```http
 GET /metrics
 ```
 
-Returns Prometheus text metrics for request latency, embedding latency, Qdrant latency, queue depth/age, consolidation duration, and webhook delivery results.
+Returns Prometheus gauges for the current memory, queue job and webhook delivery
+counts, plus the aggregate [dashboard counters](#dashboard-migration-map).
 
 `/metrics` requires `Authorization: Bearer <token>` where the token is either an admin JWT or the static scrape token configured in `HIVEMEM_METRICS_TOKEN` (at least 32 characters). Set `HIVEMEM_METRICS_ALLOW_LOOPBACK=true` to let loopback clients (for example a Prometheus agent on the same host) scrape without credentials; remote clients still need a token.
 

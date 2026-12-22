@@ -4,6 +4,14 @@ All notable changes to `@hivemagnus/hivemem-sdk`.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-22
+
+- Read memory options, memory details, per-agent pages and queue runbooks
+  using scoped bearer credentials.
+- Discover supported operations and request evidence review, model comparisons
+  and consented image descriptions. The server checks permissions and budgets.
+- Support private Engineering Memory projects with explicit project grants.
+
 ## [1.8.0] - 2026-12-16
 
 - Add typed Engineering Memory operations for project discovery, evidence, task checkpoints and reviewed lessons. Access requires explicit project grants.

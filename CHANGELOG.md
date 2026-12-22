@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-22
+
 ### Changed
 
 - The server bundles only product migration helpers and the legacy upgrade client. Existing
@@ -22,9 +24,9 @@
   Local reasoning and reference-only uploads remain available.
 - Engineering Memory supports individually granted private projects with a
   separate permission, repository checks and no access by the synthetic adapter.
-- Both SDKs expose direct dashboard reads, operation discovery, review and
-  inference methods. Wildcard grants cannot acquire explicit-only permissions
-  through an account-link ceiling.
+- The TypeScript and Python SDKs at 1.9.0 expose direct dashboard reads,
+  operation discovery, review and inference methods. Wildcard grants cannot
+  acquire explicit-only permissions through an account-link ceiling.
 
 - Bearer clients can read memory options, memory details with permitted job
   summaries and per-agent memory pages. Combined reads check both resource

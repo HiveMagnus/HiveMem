@@ -220,8 +220,14 @@ multiply Qdrant probes and queue scans.
 | Lifecycle | `POST` | `/v1/memories/negotiations` | Store negotiation proposal |
 | Lifecycle | `POST` | `/v1/memories/multimodal` | Attach multimodal reference |
 | Lifecycle | `POST` | `/v1/memories/critic/review` | Unavailable (501) |
+| Memories | `GET` | `/v1/memory-options` | Visible agents, tags and supported values |
+| Memories | `GET` | `/v1/memories/{memory_id}/detail` | Memory, provenance, readable relationships, permitted jobs and admin audit events |
+| Agents | `GET` | `/v1/agents/{agent_id}/memories` | Page through readable memories in the selected workspace |
 | Queue | `GET` | `/v1/queue/status` | Queue status and filtered job summaries |
 | Queue | `GET` | `/v1/queue/jobs/{job_id}` | Fetch full job |
+| Queue | `GET` | `/v1/queue/jobs/{job_id}/runbook` | Read job logs and available actions |
+| Queue | `POST` | `/v1/queue/jobs/{job_id}/run` | Run one job |
+| Queue | `POST` | `/v1/queue/run-next` | Run next pending job |
 | Queue | `GET` | `/v1/queue/operations/{operation_id}` | Fetch the job for an idempotent operation receipt |
 | Queue | `POST` | `/v1/queue/jobs/{job_id}/retry` | Admin retry |
 | Queue | `DELETE` | `/v1/queue/jobs/{job_id}` | Admin cancel |
@@ -240,47 +246,77 @@ multiply Qdrant probes and queue scans.
 | Agents | `GET` | `/v1/agents/{agent_id}/bundle` | Export profile bundle |
 | Agents | `POST` | `/v1/agents/{agent_id}/bundle` | Import/upsert profile bundle |
 | Embedding | `POST` | `/v1/embed` | Embed text without storing |
-| Dashboard | `GET` | `/dashboard` | Placeholder page; the dashboard was removed (HiveXUI is the UI) |
-| Dashboard | `GET` | `/dashboard/memories/{memory_id}` | Same placeholder page |
-| Dashboard | `POST` | `/dashboard/login` | Cookie login |
-| Dashboard API | `GET` | `/dashboard/api/memory-options` | UI option metadata |
-| Dashboard API | `POST` | `/dashboard/api/memories` | Dashboard memory create proxy |
-| Dashboard API | `GET` | `/dashboard/api/memories/{memory_id}` | Dashboard memory fetch proxy |
-| Dashboard API | `GET` | `/dashboard/api/memories/{memory_id}/detail` | Memory detail package |
-| Dashboard API | `PUT` | `/dashboard/api/memories/{memory_id}` | Dashboard memory update proxy |
-| Dashboard API | `DELETE` | `/dashboard/api/memories/{memory_id}` | Dashboard memory delete proxy |
-| Dashboard API | `GET` | `/dashboard/api/agents/{agent_id}/memories` | Agent memory page data |
-| Dashboard API | `GET` | `/dashboard/api/sessions` | Session list |
-| Dashboard API | `GET` | `/dashboard/api/sessions/{session_id}/memories` | Session memory page data |
-| Dashboard API | `GET` | `/dashboard/api/queue/status` | Queue snapshot |
-| Dashboard API | `GET` | `/dashboard/api/queue/jobs/{job_id}` | Queue job detail |
-| Dashboard API | `GET` | `/dashboard/api/queue/jobs/{job_id}/runbook` | Queue job runbook |
-| Dashboard API | `POST` | `/dashboard/api/queue/jobs/{job_id}/retry` | Queue retry proxy |
-| Dashboard API | `DELETE` | `/dashboard/api/queue/jobs/{job_id}` | Queue cancel proxy |
-| Dashboard API | `GET` | `/dashboard/api/command-palette` | Dashboard command metadata |
-| Dashboard API | `GET` | `/dashboard/api/conflicts` | Conflict inbox |
-| Dashboard API | `POST` | `/dashboard/api/conflicts/{memory_id}/resolve` | Conflict resolution |
-| Dashboard API | `POST` | `/dashboard/api/context/preview` | Context preview |
-| Dashboard API | `POST` | `/dashboard/api/lifecycle/retention/apply` | Retention apply proxy |
-| Dashboard API | `POST` | `/dashboard/api/lifecycle/forget-me` | Forget-me proxy |
-| Dashboard API | `POST` | `/dashboard/api/archive/search` | Archive search proxy |
-| Dashboard API | `POST` | `/dashboard/api/memories/compactions` | Compaction proxy |
-| Dashboard API | `POST` | `/dashboard/api/memories/negotiations` | Negotiation proxy |
-| Dashboard API | `POST` | `/dashboard/api/memories/multimodal` | Multimodal proxy |
-| Dashboard API | `POST` | `/dashboard/api/memories/critic/review` | Critic review proxy |
-| Dashboard API | `GET` | `/dashboard/api/consolidation/status` | Consolidation status |
-| Dashboard API | `GET` | `/dashboard/api/consolidation/logs` | Consolidation run list |
-| Dashboard API | `GET` | `/dashboard/api/consolidation/logs/{run_id}` | Consolidation run detail |
-| Dashboard API | `GET` | `/dashboard/api/peers/{peer_id}/conclusions` | Peer conclusions proxy |
-| Dashboard API | `GET` | `/dashboard/api/peers/{peer_id}/representation` | Peer representation proxy |
-| Dashboard API | `POST` | `/dashboard/api/peers/{peer_id}/dream` | Peer dream proxy |
-| Dashboard API | `POST` | `/dashboard/api/reasoning/providers/compare` | Reasoning compare proxy |
-| Dashboard API | `POST` | `/dashboard/api/search/explain` | Search explain proxy |
-| Dashboard API | `GET` | `/dashboard/api/graph/neighborhood` | Graph neighborhood proxy |
-| Dashboard API | `GET` | `/dashboard/api/webhooks` | Webhook list proxy |
-| Dashboard API | `POST` | `/dashboard/api/webhooks` | Webhook create proxy |
-| Dashboard API | `POST` | `/dashboard/api/webhooks/test` | Webhook test proxy |
-| Dashboard API | `GET` | `/dashboard/api/webhooks/deliveries` | Webhook delivery list proxy |
+
+### Dashboard migration map
+
+`GET /dashboard` and `GET /dashboard/memories/{memory_id}` return only a placeholder.
+`POST /dashboard/login` verifies a native token and sets the `hivemem_dash` cookie.
+Use a bearer token directly for the product API. HiveXUI uses the configured HiveMem
+prefix, which ingress maps to `/v1`. Do not send the dashboard cookie as a bearer credential.
+
+Each compatibility API route below needs the cookie. The method and base scope
+apply to both columns. Two combined direct reads require an additional scope, as
+noted below. Resource access, workspace grants and administrator checks still apply. Preserve the query and request body unless the migration notes
+say otherwise. Check the documented idempotency rules before retrying direct writes.
+A missing replacement blocks retirement of that workflow.
+
+| Method | Compatibility route | Direct route | Scope | Migration notes |
+| --- | --- | --- | --- | --- |
+| `GET` | `/dashboard/api/memory-options` | `/v1/memory-options` | `memories:read` | Visible agents, tags and allowed values |
+| `GET` | `/dashboard/api/command-palette` | — | `memories:read` | Replace old dashboard links with client navigation |
+| `POST` | `/dashboard/api/memories` | `/v1/memories` | `memories:write` | Authenticate as the owner. Omit agent_id. Preference lineage also needs read scope and durable support |
+| `GET` | `/dashboard/api/memories/{memory_id}` | `/v1/memories/{memory_id}` | `memories:read` | Compatibility reads additionally hide unconfirmed preference markers |
+| `GET` | `/dashboard/api/memories/{memory_id}/detail` | `/v1/memories/{memory_id}/detail` | `memories:read` | Direct read also requires `queue:read` for the job summaries. Only admins receive audit events |
+| `PUT` | `/dashboard/api/memories/{memory_id}` | `/v1/memories/{memory_id}` | `memories:write` | Update a writable memory |
+| `DELETE` | `/dashboard/api/memories/{memory_id}` | `/v1/memories/{memory_id}` | `memories:write` | Direct success returns 204 with an empty body instead of 200 JSON |
+| `GET` | `/dashboard/api/agents/{agent_id}/memories` | `/v1/agents/{agent_id}/memories` | `agents:read` | Direct read also requires `memories:read` for the content. Select a workspace explicitly |
+| `GET` | `/dashboard/api/sessions` | `/v1/sessions` | `sessions:read` | Direct response is an array. Apply offset and limit in the client |
+| `GET` | `/dashboard/api/sessions/{session_id}/memories` | `/v1/sessions/{session_id}/memories` | `sessions:read` | Direct response is an array. Apply offset and limit in the client |
+| `GET` | `/dashboard/api/queue/status` | `/v1/queue/status` | `queue:read` | Filtered job summaries |
+| `GET` | `/dashboard/api/queue/jobs/{job_id}` | `/v1/queue/jobs/{job_id}` | `queue:read` | Job detail |
+| `GET` | `/dashboard/api/queue/jobs/{job_id}/runbook` | `/v1/queue/jobs/{job_id}/runbook` | `queue:read` | Read job logs and permitted actions without executing |
+| `POST` | `/dashboard/api/queue/run-next` | `/v1/queue/run-next` | `admin:queue` | Run next pending job |
+| `POST` | `/dashboard/api/queue/jobs/{job_id}/run` | `/v1/queue/jobs/{job_id}/run` | `admin:queue` | Run a selected job |
+| `POST` | `/dashboard/api/queue/jobs/{job_id}/retry` | `/v1/queue/jobs/{job_id}/retry` | `admin:queue` | Retry eligible work |
+| `DELETE` | `/dashboard/api/queue/jobs/{job_id}` | `/v1/queue/jobs/{job_id}` | `admin:queue` | Cancel unstarted work |
+| `GET` | `/dashboard/api/conflicts` | `/v1/conflicts` | `memories:read` | Conflict inbox |
+| `POST` | `/dashboard/api/conflicts/{memory_id}/resolve` | `/v1/conflicts/{memory_id}/resolve` | `memories:write` | Acknowledge or dismiss |
+| `POST` | `/dashboard/api/context/preview` | `/v1/context` | `context:read` | Context pack |
+| `POST` | `/dashboard/api/search/explain` | `/v1/memories/search?explain=true` | `memories:read` | Direct search honors the selected search mode |
+| `GET` | `/dashboard/api/graph/neighborhood` | `/v1/graph/neighborhood` | `memories:read` | Leave history off |
+| `POST` | `/dashboard/api/lifecycle/retention/apply` | `/v1/lifecycle/retention/apply` | `memories:write` | Retention preview or apply |
+| `POST` | `/dashboard/api/lifecycle/forget-me` | `/v1/lifecycle/forget-me` | `memories:write` | Forget subject |
+| `POST` | `/dashboard/api/archive/search` | `/v1/archive/search` | `memories:write` | Read-only search currently requires write scope on both routes |
+| `POST` | `/dashboard/api/memories/compactions` | `/v1/memories/compactions` | `memories:write` | Store a compaction |
+| `POST` | `/dashboard/api/memories/negotiations` | `/v1/memories/negotiations` | `memories:write` | Store a proposal |
+| `POST` | `/dashboard/api/memories/multimodal` | `/v1/memories/multimodal` | `memories:write` | References and metadata only |
+| `POST` | `/dashboard/api/memories/critic/review` | `/v1/memories/critic/review` | `memories:write` | Both return 501 |
+| `GET` | `/dashboard/api/consolidation/status` | `/v1/consolidation/status` | `memories:read` | Consolidation status |
+| `GET` | `/dashboard/api/consolidation/logs` | `/v1/consolidation/logs` | `memories:read` | Run list |
+| `GET` | `/dashboard/api/consolidation/logs/{run_id}` | `/v1/consolidation/logs/{run_id}` | `memories:read` | Run detail |
+| `GET` | `/dashboard/api/peers/{peer_id}/conclusions` | `/v1/peers/{peer_id}/conclusions` | `memories:read` | Preserve paginate and cursor |
+| `GET` | `/dashboard/api/peers/{peer_id}/representation` | `/v1/peers/{peer_id}/representation` | `memories:read` | Peer representation |
+| `POST` | `/dashboard/api/peers/{peer_id}/dream` | `/v1/peers/{peer_id}/dream` | `memories:write` | Schedule a dream |
+| `POST` | `/dashboard/api/reasoning/providers/compare` | `/v1/reasoning/providers/compare` | `memories:write` | Both return 501 |
+| `GET` | `/dashboard/api/webhooks` | `/v1/webhooks` | `webhooks:read` | List endpoints |
+| `POST` | `/dashboard/api/webhooks` | `/v1/webhooks` | `webhooks:write` | Create endpoint |
+| `POST` | `/dashboard/api/webhooks/test` | `/v1/webhooks/test` | `webhooks:write` | Queue delivery |
+| `GET` | `/dashboard/api/webhooks/deliveries` | `/v1/webhooks/deliveries` | `webhooks:read` | Delivery history |
+
+Both agent pages sort by creation time and include `results`, `total`, `offset`,
+`limit`, `agent_id`, `is_own` and `can_modify`. The page defaults to offset 0 and
+limit 10, capped at 100. Pass `workspace_id` because the default wildcard requires
+an administrator with access to all workspaces. Ownership flags are display hints.
+Write operations always check access independently.
+
+The command palette belongs to the client. Use HiveXUI navigation for memory
+search, queue status and the graph. Native clients can call `POST /v1/memories/search`,
+`GET /v1/queue/status` and `GET /v1/graph/neighborhood` with the respective scopes.
+Ignore the placeholder links returned by the compatibility palette.
+
+Consult `GET /v1/capabilities/operations` before offering critic review, provider
+comparison, media inference or engineering memory. Engineering memory currently
+accepts synthetic projects only and is separate from dashboard compatibility.
 
 ### Store a Memory
 
@@ -1041,10 +1077,19 @@ HiveMem stores async reasoning jobs in `_queue`. The in-process worker runs dete
 ```http
 GET /v1/queue/status
 GET /v1/queue/jobs/{job_id}
+GET /v1/queue/jobs/{job_id}/runbook
+POST /v1/queue/jobs/{job_id}/run
+POST /v1/queue/run-next
 GET /v1/queue/operations/{operation_id}?workspace_id=...&task_type=consolidation|dream
 POST /v1/queue/jobs/{job_id}/retry
 DELETE /v1/queue/jobs/{job_id}
 ```
+
+The runbook read uses the same `queue:read`, ownership and workspace checks as job
+detail. It returns `job`, `logs`, `actions` and a `curl` example with environment
+placeholders. Inspecting it never executes the suggested action. A read-only
+caller gets only inspect and copy actions. Every mutation checks authority and
+current job state again.
 
 Consolidation and dream requests accept an optional client-chosen `operation_id` (`[A-Za-z0-9._:-]{1,160}`). Repeating a request with the same `operation_id` and payload returns the original job instead of enqueueing a new one; reusing it with a different payload returns `409`. `GET /v1/queue/operations/{operation_id}` returns the job recorded for the caller's operation in that workspace and task type, including its final result after completion. Receipts for finished jobs are retained for 30 days (at most 10,000 receipts per installation, oldest finished first).
 

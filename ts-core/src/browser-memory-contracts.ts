@@ -96,6 +96,30 @@ export const MemoryQueueJobSchema = MemoryQueueJobSummarySchema.extend({
   payload: object, observer_peer_id: nullableText, observed_peer_id: nullableText,
   idempotency_key: z.string(), locked_at: nullableText, result: object.nullable(),
 });
+export const MemoryOptionsSchema = z.object({
+  current_agent_id: z.string(),
+  agents: z.array(z.object({ agent_id: z.string(), display_name: z.string(), current: z.boolean() })),
+  tags: z.array(z.string()), scopes: z.array(scope), types: z.array(type), sources: z.array(MemorySourceSchema),
+});
+export const AgentMemoryPageSchema = z.object({
+  results: z.array(MemoryRecordSchema), total: z.number(), offset: z.number(), limit: z.number(),
+  agent_id: z.string(), is_own: z.boolean(), can_modify: z.boolean(),
+});
+export const MemoryDetailSchema = z.object({
+  memory: MemoryRecordSchema, collection: z.string(),
+  provenance: z.object({ confidence_provenance: z.array(object), metadata: object, embedding: object }),
+  related_memories: z.array(MemoryRecordSchema), queue_jobs: z.array(MemoryQueueJobSummarySchema),
+  audit_events: z.array(object), audit_status: z.enum(["available", "requires_admin"]),
+});
+export const MemoryQueueRunbookSchema = z.object({
+  job: MemoryQueueJobSchema,
+  logs: z.object({
+    error: nullableText, result: object.nullable(),
+    timestamps: z.object({ created_at: z.string(), started_at: nullableText, finished_at: nullableText, locked_at: nullableText }),
+  }),
+  actions: z.array(z.enum(["run", "retry", "cancel", "inspect", "copy_curl"])),
+  curl: z.string(),
+});
 export const MemoryQueueStatusSchema = z.object({
   worker: z.object({
     ready: z.boolean(), state: z.enum(["manual", "disabled", "stale", "degraded", "running", "idle", "starting"]),
@@ -148,6 +172,8 @@ export const memoryBrowserSchemas = {
   MemoryRecord: MemoryRecordSchema, MemorySearchRequest: MemorySearchRequestSchema, MemorySearchResult: MemorySearchResultSchema,
   MemorySearchResponse: MemorySearchResponseSchema, MemoryBrowseResponse: MemoryBrowseResponseSchema,
   MemoryConflictQuery: MemoryConflictQuerySchema, MemoryStats: MemoryStatsSchema, MemoryAgent: MemoryAgentSchema,
+  MemoryOptions: MemoryOptionsSchema, AgentMemoryPage: AgentMemoryPageSchema, MemoryDetail: MemoryDetailSchema,
+  MemoryQueueRunbook: MemoryQueueRunbookSchema,
   MemoryQueueJobSummary: MemoryQueueJobSummarySchema, MemoryQueueJob: MemoryQueueJobSchema,
   MemoryQueueStatus: MemoryQueueStatusSchema, WorkspaceSettings: WorkspaceSettingsSchema, DreamSchedule: DreamScheduleSchema,
   SessionContextRequest: SessionContextRequestSchema, SessionChatRequest: SessionChatRequestSchema,

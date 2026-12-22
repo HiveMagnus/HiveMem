@@ -19,11 +19,14 @@ available to independent clients. Browse pagination uses `offset` and `limit`;
 | Session context and source-cited chat | `/v1/sessions/{id}/context`, `/v1/sessions/{id}/chat` | `sessions:write`, current source access |
 | Webhook endpoints | `/v1/webhooks`, `/v1/webhooks/{id}` | `webhooks:read` or `webhooks:write` |
 | Webhook tests and delivery history | `/v1/webhooks/test`, `/v1/webhooks/deliveries`, `/v1/webhooks/deliveries/{id}` | `webhooks:write` to emit, `webhooks:read` for history |
+| Visible agents, tags and supported values | `/v1/memory-options` | `memories:read` |
+| Memory detail with provenance and job summaries | `/v1/memories/{id}/detail` | `memories:read` and `queue:read`. Audit events require administrator access |
+| Agent memory page and ownership hints | `/v1/agents/{agentId}/memories?workspace_id=...` | `agents:read` and `memories:read` |
 | Graph and source evidence | `/v1/graph/entities`, `/v1/graph/relations`, `/v1/graph/neighborhood`, `/v1/graph/entities/{id}` | `memories:read` |
 | Conflict review | `/v1/conflicts`, `/v1/conflicts/{memoryId}/resolve` | `memories:read` or `memories:write` |
 | Consolidation status/history | `/v1/consolidation/status`, `/v1/consolidation/logs`, `/v1/consolidation/logs/{id}` | `memories:read` |
 | Durable consolidation | `/v1/memories/consolidate`, `/v1/queue/operations/{id}` | `memories:write`, `queue:read` for receipt lookup |
-| Queue inspection and administration | `/v1/queue/status`, `/v1/queue/jobs/{id}`, `/run`, `/retry`, `/v1/queue/run-next` | `queue:read`, `admin:queue` for execution/retry/cancellation |
+| Queue inspection and administration | `/v1/queue/status`, `/v1/queue/jobs/{id}`, `/runbook`, `/run`, `/retry`, `/v1/queue/run-next` | `queue:read`, `admin:queue` for execution/retry/cancellation |
 
 Every receiving route also checks the resource's current workspace and ownership
 rules. A token's administrator role does not bypass its explicit workspace restriction.
@@ -38,6 +41,7 @@ memory plus visibility of all sources. Consolidation remains deterministic local
 reasoning with its existing native compatibility behavior. The operation ID protects
 retries from duplicate enqueueing; incompatible payload reuse fails. Started work
 cannot be cancelled, and unknown outcomes require reconciliation in the owning backend.
+See the [dashboard migration map](../HIVEMEM_API.md#dashboard-migration-map) for scope and response differences.
 Existing dashboard compatibility paths remain until replacement and recovery gates pass.
 
 

@@ -4,6 +4,10 @@
 
 ### Added
 
+- Deprecated dashboard responses link to the [migration map](HIVEMEM_API.md#dashboard-migration-map).
+  The protected metrics endpoint reports usage by method, route template and outcome.
+  Cookie access, authorization and the native API remain unchanged.
+
 - HiveMem can propose evidence-linked critiques, record explicit reviewer
   decisions and refuse stale or conflicting decisions. Suggestions never
   modify the source memory.

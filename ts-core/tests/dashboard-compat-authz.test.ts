@@ -19,6 +19,77 @@ async function withServer(run: (base: string, store: InMemoryHiveMemStore) => Pr
   finally { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 }
 
+function checkNotice(response: Response): void {
+  assert.equal(response.headers.get("link"), '<https://github.com/HiveMagnus/HiveMem/blob/main/HIVEMEM_API.md#dashboard-migration-map>; rel="deprecation"');
+  assert.equal(response.headers.has("sunset"), false);
+}
+
+async function counters(base: string): Promise<string[]> {
+  const authorization = "Bearer " + token("fixture-scraper", "admin:all", "admin");
+  const response = await fetch(base + "/metrics", { headers: { authorization } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.has("link"), false);
+  const metrics = await response.text();
+  assert.match(metrics, /^# TYPE hivemem_ts_dashboard_requests_total counter$/mu);
+  return metrics.split("\n").filter(line => line.startsWith("hivemem_ts_dashboard_requests_total{")).sort();
+}
+
+function sample(method: string, route: string, outcome: string, count = 1): string {
+  return `hivemem_ts_dashboard_requests_total{method="${method}",route="${route}",outcome="${outcome}"} ${count}`;
+}
+
+test("dashboard migration counters are protected and aggregate stale cookies, denied writes and valid requests", async () => {
+  await withServer(async (base) => {
+    assert.deepEqual(await counters(base), []);
+    const reader = token("fixture-reader", "memories:read");
+    const bearer = { authorization: "Bearer " + reader };
+    const legacy = async (path: string, expected: number, init?: RequestInit) => {
+      const response = await fetch(base + path, init);
+      assert.equal(response.status, expected);
+      checkNotice(response);
+      return response;
+    };
+    await legacy("/dashboard", 200);
+    await legacy("/dashboard/memories/synthetic-id", 200);
+    const login = (value: string, expected: number) => legacy("/dashboard/login", expected, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: value }),
+    });
+    const stale = signToken(jwtSecret, { sub: "fixture-reader", scope: "memories:read", exp: 1 });
+    assert.equal((await login(stale, 401)).headers.has("set-cookie"), false);
+    const valid = await login(reader, 200);
+    assert.match(valid.headers.get("set-cookie") ?? "", /; HttpOnly; Secure; SameSite=Strict; Path=\/dashboard; Max-Age=86400$/u);
+    const headers = { cookie: valid.headers.get("set-cookie")!.split(";")[0]! };
+    const options = "/dashboard/api/memory-options";
+    await legacy(options, 401, { headers: cookie(stale) });
+    await legacy(options, 401, { headers: bearer });
+    await legacy(options, 200, { headers });
+    for (const id of ["synthetic-one", "synthetic-two"]) {
+      const denied = await legacy("/dashboard/api/memories/" + id + "?agent_id=synthetic", 403, {
+        method: "DELETE", headers: { ...headers, "x-request-id": id },
+      });
+      assert.equal((await denied.json() as { detail: string }).detail, "memories:write scope is required");
+    }
+    await legacy("/dashboard/unrecognized", 401, { method: "PROPFIND" });
+    const direct = await fetch(base + "/v1/memory-options", { headers: bearer });
+    assert.equal(direct.status, 200);
+    assert.equal(direct.headers.has("link"), false);
+    assert.equal((await fetch(base + "/dashboard-data")).headers.has("link"), false);
+    assert.equal((await fetch(base + "/metrics")).status, 401);
+    assert.equal((await fetch(base + "/metrics", { headers })).status, 401);
+    assert.equal((await fetch(base + "/metrics", { headers: bearer })).status, 403);
+    assert.deepEqual(await counters(base), [
+      sample("GET", "/dashboard", "success"),
+      sample("GET", "/dashboard/memories/*", "success"),
+      sample("POST", "/dashboard/login", "unauthorized"),
+      sample("POST", "/dashboard/login", "success"),
+      sample("GET", options, "unauthorized", 2),
+      sample("GET", options, "success"),
+      sample("DELETE", "/dashboard/api/memories/*", "forbidden", 2),
+      sample("OTHER", "other", "unauthorized"),
+    ].sort());
+  });
+});
+
 test("compatibility option, navigation and search routes require memory read scope", async () => {
   await withServer(async (base) => {
     const narrow = cookie(token("fixture-narrow", "sessions:read"));
@@ -110,6 +181,7 @@ test("the dashboard migration map covers the cookie handlers and their direct ro
   await withServer(async (base) => {
     const narrow = token("fixture-reader", "workspaces:read");
     const admin = token("fixture-admin", "*", "admin");
+    const expected: string[] = [];
     for (const [, method, path, direct, scope] of routes) {
       assert.ok(method && path && scope);
       const legacy = template(path);
@@ -125,10 +197,13 @@ test("the dashboard migration map covers the cookie handlers and their direct ro
         ...(method === "GET" || method === "DELETE" ? {} : { body: "{}" }),
       });
       // A bearer alone cannot replace the cookie, nor a cookie the bearer.
-      assert.equal((await request(path, { authorization: "Bearer " + admin })).status, 401, path);
+      const missing = await request(path, { authorization: "Bearer " + admin });
+      assert.equal(missing.status, 401, path);
+      checkNotice(missing);
       assert.equal((await request(target, cookie(admin))).status, 401, target);
       const denied = await request(path, cookie(narrow));
       assert.equal(denied.status, 403, path);
+      checkNotice(denied);
       assert.equal((await denied.json() as { detail: string }).detail, scope + " scope is required", path);
       if (direct) {
         const refusal = await request(direct, { authorization: "Bearer " + narrow });
@@ -139,7 +214,12 @@ test("the dashboard migration map covers the cookie handlers and their direct ro
       // from the router fallback and a missed dashboard handler (bearer required).
       const compatibility = await request(path, cookie(admin));
       assert.ok([200, 201, 202, 400, 404, 409, 422, 501].includes(compatibility.status), method + " " + path + " " + compatibility.status);
+      checkNotice(compatibility);
+      const route = path.replace(/\{\w+\}/gu, "*");
+      expected.push(sample(method, route, "unauthorized"), sample(method, route, "forbidden"),
+        sample(method, route, compatibility.status === 501 ? "server_error" : compatibility.status >= 400 ? "client_error" : "success"));
       const current = await request(target, { authorization: "Bearer " + admin });
+      assert.equal(current.headers.has("link"), false);
       if (!direct) {
         assert.equal(current.status, 404, target);
         assert.equal((await current.json() as { detail: string }).detail, "Not found", target);
@@ -148,6 +228,7 @@ test("the dashboard migration map covers the cookie handlers and their direct ro
         if (current.status === 404) assert.notEqual((await current.json() as { detail: string }).detail, "Not found", target);
       }
     }
+    assert.deepEqual(await counters(base), expected.sort());
   });
 });
 

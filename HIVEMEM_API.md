@@ -259,8 +259,10 @@ multiply Qdrant probes and queue scans.
 The dashboard placeholder, login and cookie API are deprecated. A `Link` header
 with `rel="deprecation"` points here on dashboard responses, including refusals.
 Existing clients can keep using them during migration. No removal date is set.
-A breaking removal requires a major release and at least 30 days after the
-replacement ships.
+Before retiring a method, ship and announce the replacement, verify each supported
+caller has migrated and test old clients and rollback. Check direct and proxied
+use, including scheduled jobs and restore tools. Keep a method available if traffic
+is unexplained or coverage is incomplete. Breaking removals require a major release.
 
 `GET /dashboard` and `GET /dashboard/memories/{memory_id}` return only a placeholder.
 `POST /dashboard/login` verifies a native token and sets the `hivemem_dash` cookie.

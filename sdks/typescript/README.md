@@ -168,7 +168,7 @@ state returns null for the value. A different head is an error.
 
 ## Engineering Memory
 
-Use an enrolled synthetic project and an owner token with explicit
+Use an enrolled project and an owner token with explicit
 `engineering:read` and any required mutation scopes. Each helper checks
 `/v1/capabilities` for durable Engineering Memory v1 before sending project data.
 The client supplies `workspace_id`. Writes stay local. Pass the repository digest
@@ -202,3 +202,23 @@ UUID as `operation` per change. A retry after a lost acknowledgment must reuse
 the original operation and body. On conflict, inspect again before deciding
 whether to issue a new change. Use only authorized identifiers and evidence
 digests. Never include raw code, logs, prompts or credentials.
+
+For private projects require `engineering:private` as well. Use the local
+destination only. Bind every write and resume to the registered repository.
+The synthetic Codex adapter is for fixtures only.
+
+## Scoped reads, critic review and inference
+
+Use `capabilities()` and `operations()` to inspect the installation.
+The direct data reads are `memoryOptions`, `memoryDetail`, `agentMemories`
+and `queueRunbook`. The combined detail requires memory and queue read scopes.
+Use `criticReview` for suggestions and `decideReview` for authorized human
+review. Approval never edits the source memory.
+
+The inference methods check `inferenceProviders` before sending content.
+Call `compareProviders` with approved aliases, a prompt and explicit consent.
+Use `createMediaReference`, `inferMedia`, `mediaDescription` and `deleteMedia`
+to manage an owned image description. Consent must be true for each external
+request. No automatic retry runs on a failed inference. See the
+[server guide](../../HIVEMEM_API.md#optional-emberpath-inference) for the required
+scopes and budgets.

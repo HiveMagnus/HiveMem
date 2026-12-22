@@ -1,3 +1,5 @@
+import { MemoryCriticRequestSchema, MemoryCriticReviewSchema, MemoryMediaInferenceRequestSchema, MemoryMediaInferenceSchema } from "./browser-memory-contracts.js";
+import type { EmberpathInference } from "./emberpath-inference.js";
 import { preferenceReconciliation } from "./preference-contract.js";
 import { requestFingerprint } from "./idempotency.js";
 import { canonicalJson, queueOperationReceiptKey } from "./operation-keys.js";
@@ -1150,6 +1152,7 @@ export const WORKSPACE_IMPORT_MAX_SESSIONS = 10_000;
 
 export class InMemoryHiveMemStore {
   private readonly operations = new TrackedMap<JsonObject>();
+  private readonly inFlightMedia = new Set<string>();
   private readonly queueOperationsByJob = new Map<string, string>();
   private queueOperationsPrunedAt = 0;
   /** Last audit timestamp (epoch ms): each new audit record is strictly later, so export cursors never skip one. */
@@ -2484,8 +2487,90 @@ export class InMemoryHiveMemStore {
     return reference;
   }
 
-  criticReview(_principal: AuthPrincipal, _body: unknown): Record<string, unknown> {
-    return this.unavailable("critic review");
+  /** The review records evidence and human disposition only. Editing the source is a separate operation. */
+  criticReview(principal: AuthPrincipal, body: unknown) {
+    const request = MemoryCriticRequestSchema.safeParse(body);
+    if (!request.success) throw new ValidationError("Expected a memory ID or a review ID and decision");
+    const input = request.data;
+    const deciding = "decision" in input;
+    if (deciding && !principal.scopes.includes("memories:review")) throw new ForbiddenError("Explicit memories:review permission required");
+    const stored = deciding ? this.operations.get("critic:" + input.review_id) : undefined;
+    if (deciding && (!stored || stored.kind !== "critic-review" || typeof stored.memory_id !== "string"))
+      throw new NotFoundError("Review not found");
+    const memory = this.dashboardMemory(principal, deciding ? String(stored!.memory_id) : input.memory_id);
+    assertCanWrite(memory, principal);
+    this.assertWorkspacePermission(principal, memory.workspace_id, "write");
+    const evidence_sha256 = createHash("sha256").update(canonicalJson(memory)).digest("hex");
+    const review_id = createHash("sha256").update("critic-v1:" + evidence_sha256).digest("hex");
+    const id = "critic:" + review_id;
+    if (deciding && input.review_id !== review_id) throw new ConflictError("Evidence changed. Request a new review.");
+    const previous = this.operations.get(id);
+    if (previous) {
+      const review = MemoryCriticReviewSchema.parse(previous);
+      if (!deciding) return review;
+      const status = input.decision === "approve" ? "approved" : "rejected";
+      if (review.status === status) return review;
+      if (review.status !== "pending") throw new ConflictError("A different decision is already recorded");
+      const decided = { ...previous, status, decided_at: nowIso(), reviewer: principal.agentId };
+      this.operations.set(id, decided);
+      this.recordOperation("critic.decision", principal, { workspace_id: memory.workspace_id, memory_id: memory.id, action: input.decision, operation_id: review_id });
+      return MemoryCriticReviewSchema.parse(decided);
+    }
+    const suggestions: string[] = [];
+    if (memory.confidence < 0.6) suggestions.push("Verify this low-confidence memory against an independent source.");
+    if (!memory.observed_at) suggestions.push("Record when the underlying observation was made.");
+    if (!memory.tags.length) suggestions.push("Add descriptive tags to improve retrieval.");
+    if (memory.scope === "shared" && ["sensitive", "restricted"].includes(memory.sensitivity))
+      suggestions.push("Review whether this sensitive memory should remain shared.");
+    if (memory.relationships.some(edge => edge.type === "contradicts"))
+      suggestions.push("Resolve conflicts before relying on this memory.");
+    const review = {
+      review_id, memory_id: memory.id, workspace_id: memory.workspace_id, evidence_sha256,
+      suggestions, status: "pending" as const, created_at: nowIso(),
+    };
+    this.operations.set(id, { id, kind: "critic-review", actor: principal.agentId, ...review });
+    this.queuePersistence();
+    return review;
+  }
+
+  /** Reference ownership is checked both before dispatch and after an external call. */
+  private mediaReference(principal: AuthPrincipal, id: string, write: boolean) {
+    const reference = this.operations.get(id);
+    if (reference?.kind !== "multimodal-reference" || reference.actor !== principal.agentId ||
+        typeof reference.workspace_id !== "string" || typeof reference.media_type !== "string")
+      throw new NotFoundError("Media reference not found");
+    this.assertCredentialActive(principal);
+    this.assertWorkspacePermission(principal, reference.workspace_id, "read");
+    if (write) this.assertWorkspacePermission(principal, reference.workspace_id, "write");
+    return { record: reference, workspace_id: reference.workspace_id, media_type: reference.media_type };
+  }
+
+  async inferMedia(principal: AuthPrincipal, body: unknown, inference: EmberpathInference) {
+    const request = MemoryMediaInferenceRequestSchema.safeParse(body);
+    if (!request.success) throw new ValidationError("A reference, consent and a bounded base64 image are required");
+    const { reference_id, data_base64 } = request.data;
+    const { record, workspace_id, media_type } = this.mediaReference(principal, reference_id, true);
+    if (record.description || this.inFlightMedia.has(reference_id)) throw new ConflictError("This reference already has an inference or is in use");
+    this.inFlightMedia.add(reference_id);
+    try {
+      const description = await inference.describe(principal, { reference_id, workspace_id, media_type }, data_base64);
+      if (this.mediaReference(principal, reference_id, true).record !== record) throw new ConflictError("Media reference changed");
+      this.operations.set(reference_id, { ...record, description });
+      this.queuePersistence();
+      return description;
+    } finally { this.inFlightMedia.delete(reference_id); }
+  }
+
+  mediaDescription(principal: AuthPrincipal, id: string) {
+    const { record } = this.mediaReference(principal, id, false);
+    if (!record.description) throw new NotFoundError("No description was recorded");
+    return MemoryMediaInferenceSchema.parse(record.description);
+  }
+
+  deleteMedia(principal: AuthPrincipal, id: string): void {
+    this.mediaReference(principal, id, true);
+    this.operations.delete(id);
+    this.queuePersistence();
   }
 
   consolidationStatus(principal: AuthPrincipal, params: URLSearchParams): Record<string, unknown> {
@@ -2569,7 +2654,7 @@ export class InMemoryHiveMemStore {
     if (!isAdmin(principal)) throw new ForbiddenError("Admin role is required");
     const offset = Math.max(0, Number(params.get("offset")) || 0);
     const limit = clampLimit(Number(params.get("limit")) || 50, 50, 200);
-    const auditKinds = new Set(["api.mutation", "conflict.resolve", "retention", "tombstone", "actor-credential.enroll", "actor-credential.rotate", "actor-credential.renew", "actor-credential.disable", "actor-credential.assign"]);
+    const auditKinds = new Set(["critic.decision", "api.mutation", "conflict.resolve", "retention", "tombstone", "actor-credential.enroll", "actor-credential.rotate", "actor-credential.renew", "actor-credential.disable", "actor-credential.assign"]);
     const events = [...this.operations.values()]
       .filter((entry) => auditKinds.has(String(entry.kind)))
       .filter((entry) => !Array.isArray(principal.rawClaims.workspace_ids) || (typeof entry.workspace_id === "string" && principal.rawClaims.workspace_ids.includes(entry.workspace_id)))
@@ -3244,16 +3329,12 @@ export class InMemoryHiveMemStore {
   capabilities(): Record<string, string> {
     const durable: Record<string, string> = this.persistence?.kind === "qdrant" && !this.persistenceError
       ? { preference_states: "v1", preference_revisions: "private-v1", preference_reconciliation: "v1" } : {};
-    return { ...durable, storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "unavailable", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
+    return { ...durable, storage: this.persistence?.kind ?? "volatile", retrieval: semanticConfig() ? "lexical-and-configured-semantic" : "deterministic-lexical", embedding: "hivemem-token-hash-v1", queue: this.workerManaged ? (this.workerEnabled ? "managed" : "disabled") : "manual", webhooks: "https", lifecycle: "retention-and-archive", backup: "operator-script", restore: "operator-script", critic: "review-v1", multimodal: "references-only", credential_expiry: "absolute-deadline", actor_credentials: "idempotent-receipt-v1", actor_credential_renewal: "renew-grace-v1", actor_credential_assignment: "assign-v1", operation_matrix: "/v1/capabilities/operations" };
   }
 
   tokenInventory(principal: AuthPrincipal): never {
     if (!isAdmin(principal)) throw new ForbiddenError('Admin role required');
     return this.unavailable('Issued-token inventory; containment uses token generations and revocation IDs');
-  }
-
-  compareReasoningProviders(_principal: AuthPrincipal): never {
-    return this.unavailable('External reasoning-provider comparison');
   }
 
   describeMemory(principal: AuthPrincipal, id: string): Record<string, unknown> {

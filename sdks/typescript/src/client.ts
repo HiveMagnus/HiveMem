@@ -3,6 +3,7 @@ import type { EngineeringProject, EngineeringRead, EngineeringResult, Engineerin
 import { ContextPackage } from "./context.js";
 import { HiveMemHTTPError } from "./errors.js";
 import type {
+  MemoryCriticReview, MemoryOperations, InferenceProviders, ProviderComparison, MediaReference, MediaInference,
   ConclusionPage,
   ConclusionRecord,
   ContextResponse,
@@ -21,6 +22,11 @@ import type {
   WorkspaceRecord,
 } from "./types.js";
 
+function segment(value: string) {
+  if (!value || value === "." || value === ".." || /[\/\\]/.test(value)) throw new TypeError("Invalid resource ID");
+  return encodeURIComponent(value);
+}
+
 function env(name: string): string | undefined {
   const proc = globalThis as unknown as { process?: { env?: Record<string, string | undefined> } };
   return proc.process?.env?.[name];
@@ -32,6 +38,7 @@ const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE"]);
 /** POST routes that ignore `Idempotency-Key` (token and credential issuance), so a retry could repeat them. */
 function ignoresIdempotencyKey(path: string): boolean {
   const pathname = path.split("?")[0] ?? "";
+  if (/^\/?v1\/(?:reasoning\/providers\/compare|memories\/multimodal\/infer|memories\/critic\/review)$/.test(pathname)) return true;
   return /^\/?v1\/auth\//.test(pathname) || /^\/?v1\/actor-credentials\//.test(pathname) || /^\/?v1\/agents\/register$/.test(pathname);
 }
 
@@ -202,6 +209,73 @@ export class HiveMem {
     const { body, receipt } = prepareEngineering(this.workspaceId, "write", input, expectedRepository);
     await this.requireEngineering();
     return receipt(await this.request("POST", "/v1/engineering/write", { body }));
+  }
+
+  capabilities(): Promise<Record<string, string>> {
+    return this.request("GET", "/v1/capabilities");
+  }
+
+  operations(): Promise<MemoryOperations> {
+    return this.request("GET", "/v1/capabilities/operations");
+  }
+
+  memoryOptions(): Promise<Record<string, unknown>> {
+    return this.request("GET", "/v1/memory-options");
+  }
+
+  memoryDetail(memoryId: string): Promise<Record<string, unknown>> {
+    return this.request("GET", `/v1/memories/${segment(memoryId)}/detail`);
+  }
+
+  agentMemories(agentId: string, params: { limit?: number; offset?: number } = {}): Promise<Record<string, unknown>> {
+    return this.request("GET", `/v1/agents/${segment(agentId)}/memories`, {}, { ...params, workspace_id: this.workspaceId });
+  }
+
+  queueRunbook(jobId: string): Promise<Record<string, unknown>> {
+    return this.request("GET", `/v1/queue/jobs/${segment(jobId)}/runbook`);
+  }
+
+  criticReview(memoryId: string): Promise<MemoryCriticReview> {
+    return this.request("POST", "/v1/memories/critic/review", { body: JSON.stringify({ memory_id: memoryId }) });
+  }
+
+  decideReview(reviewId: string, decision: "approve" | "reject"): Promise<MemoryCriticReview> {
+    return this.request("POST", "/v1/memories/critic/review", { body: JSON.stringify({ review_id: reviewId, decision }) });
+  }
+
+  inferenceProviders(): Promise<InferenceProviders> {
+    return this.request("GET", "/v1/reasoning/providers");
+  }
+
+  async compareProviders(providers: string[], prompt: string, consent: true): Promise<ProviderComparison> {
+    if (consent !== true) throw new TypeError("Explicit comparison consent is required");
+    const selected = [...providers];
+    const catalog = await this.inferenceProviders();
+    if (selected.length < 2 || selected.length > 4 || new Set(selected).size !== selected.length ||
+        selected.some(provider => !catalog.providers.includes(provider))) throw new Error("Comparison aliases unavailable");
+    return this.request("POST", "/v1/reasoning/providers/compare", { body: JSON.stringify({ providers: selected, prompt, consent }) });
+  }
+
+  createMediaReference(mediaType: string, metadata: Record<string, unknown> = {}): Promise<MediaReference> {
+    return this.request("POST", "/v1/memories/multimodal", {
+      body: JSON.stringify({ media_type: mediaType, metadata, workspace_id: this.workspaceId }),
+    });
+  }
+
+  async inferMedia(referenceId: string, dataBase64: string, consent: true): Promise<MediaInference> {
+    if (consent !== true) throw new TypeError("Explicit image inference consent is required");
+    if (!(await this.inferenceProviders()).media_provider) throw new Error("Media inference unavailable");
+    return this.request("POST", "/v1/memories/multimodal/infer", {
+      body: JSON.stringify({ reference_id: referenceId, data_base64: dataBase64, consent }),
+    });
+  }
+
+  mediaDescription(referenceId: string): Promise<MediaInference> {
+    return this.request("GET", `/v1/memories/multimodal/${segment(referenceId)}`);
+  }
+
+  deleteMedia(referenceId: string): Promise<void> {
+    return this.request("DELETE", `/v1/memories/multimodal/${segment(referenceId)}`);
   }
 
   health(): Promise<Record<string, unknown>> {

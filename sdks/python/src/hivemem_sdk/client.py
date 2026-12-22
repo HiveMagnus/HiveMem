@@ -22,7 +22,7 @@ from hivemem_sdk.context import ContextPackage
 from hivemem_sdk.errors import HiveMemHTTPError
 
 # POST routes that ignore Idempotency-Key (token and credential issuance): a retry could repeat them.
-_KEY_IGNORED_ROUTE = re.compile(r"^/?v1/(?:auth/|actor-credentials/|agents/register$)")
+_KEY_IGNORED_ROUTE = re.compile(r"^/?v1/(?:auth/|actor-credentials/|agents/register$|reasoning/providers/compare$|memories/multimodal/infer$|memories/critic/review$)")
 
 # Methods whose repetition has the same effect as one request.
 _IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
@@ -271,6 +271,63 @@ class HiveMemClient(_BaseClient):
             response.close()
             time.sleep(self._retry_delay(attempt - 1, response))
         return None
+
+    def capabilities(self) -> dict[str, str]:
+        return self.request("GET", "/v1/capabilities")
+
+    def operations(self) -> dict[str, Any]:
+        return self.request("GET", "/v1/capabilities/operations")
+
+    def memory_options(self) -> dict[str, Any]:
+        return self.request("GET", "/v1/memory-options")
+
+    def memory_detail(self, memory_id: str) -> dict[str, Any]:
+        return self.request("GET", f"/v1/memories/{_segment(memory_id)}/detail")
+
+    def agent_memories(self, agent_id: str, *, limit: int = 10, offset: int = 0) -> dict[str, Any]:
+        return self.request("GET", f"/v1/agents/{_segment(agent_id)}/memories",
+                            params={"workspace_id": self.workspace_id, "limit": limit, "offset": offset})
+
+    def queue_runbook(self, job_id: str) -> dict[str, Any]:
+        return self.request("GET", f"/v1/queue/jobs/{_segment(job_id)}/runbook")
+
+    def critic_review(self, memory_id: str) -> dict[str, Any]:
+        return self.request("POST", "/v1/memories/critic/review", json={"memory_id": memory_id})
+
+    def decide_review(self, review_id: str, decision: str) -> dict[str, Any]:
+        return self.request("POST", "/v1/memories/critic/review", json={"review_id": review_id, "decision": decision})
+
+    def inference_providers(self) -> dict[str, Any]:
+        return self.request("GET", "/v1/reasoning/providers")
+
+    def compare_providers(self, providers: list[str], prompt: str, *, consent: bool) -> dict[str, Any]:
+        if consent is not True:
+            raise ValueError("Explicit comparison consent is required")
+        selected = list(providers)
+        catalog = self.inference_providers()
+        if not 2 <= len(selected) <= 4 or len(set(selected)) != len(selected) or not set(selected) <= set(catalog["providers"]):
+            raise ValueError("Comparison aliases unavailable")
+        return self.request("POST", "/v1/reasoning/providers/compare",
+                            json={"providers": selected, "prompt": prompt, "consent": consent})
+
+    def create_media_reference(self, media_type: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self.request("POST", "/v1/memories/multimodal",
+                            json={"media_type": media_type, "metadata": metadata or {}, "workspace_id": self.workspace_id})
+
+    def infer_media(self, reference_id: str, data_base64: str, *, consent: bool) -> dict[str, Any]:
+        if consent is not True:
+            raise ValueError("Explicit image inference consent is required")
+        catalog = self.inference_providers()
+        if not catalog.get("media_provider"):
+            raise ValueError("Media inference unavailable")
+        return self.request("POST", "/v1/memories/multimodal/infer",
+                            json={"reference_id": reference_id, "data_base64": data_base64, "consent": consent})
+
+    def media_description(self, reference_id: str) -> dict[str, Any]:
+        return self.request("GET", f"/v1/memories/multimodal/{_segment(reference_id)}")
+
+    def delete_media(self, reference_id: str) -> None:
+        return self.request("DELETE", f"/v1/memories/multimodal/{_segment(reference_id)}")
 
     def engineering_projects(self) -> list[engineering.EngineeringProject]:
         """List granted projects in this client's workspace."""
@@ -537,6 +594,63 @@ class AsyncHiveMemClient(_BaseClient):
             await response.aclose()
             await _async_sleep(self._retry_delay(attempt - 1, response))
         return None
+
+    async def capabilities(self) -> dict[str, str]:
+        return await self.request("GET", "/v1/capabilities")
+
+    async def operations(self) -> dict[str, Any]:
+        return await self.request("GET", "/v1/capabilities/operations")
+
+    async def memory_options(self) -> dict[str, Any]:
+        return await self.request("GET", "/v1/memory-options")
+
+    async def memory_detail(self, memory_id: str) -> dict[str, Any]:
+        return await self.request("GET", f"/v1/memories/{_segment(memory_id)}/detail")
+
+    async def agent_memories(self, agent_id: str, *, limit: int = 10, offset: int = 0) -> dict[str, Any]:
+        return await self.request("GET", f"/v1/agents/{_segment(agent_id)}/memories",
+                            params={"workspace_id": self.workspace_id, "limit": limit, "offset": offset})
+
+    async def queue_runbook(self, job_id: str) -> dict[str, Any]:
+        return await self.request("GET", f"/v1/queue/jobs/{_segment(job_id)}/runbook")
+
+    async def critic_review(self, memory_id: str) -> dict[str, Any]:
+        return await self.request("POST", "/v1/memories/critic/review", json={"memory_id": memory_id})
+
+    async def decide_review(self, review_id: str, decision: str) -> dict[str, Any]:
+        return await self.request("POST", "/v1/memories/critic/review", json={"review_id": review_id, "decision": decision})
+
+    async def inference_providers(self) -> dict[str, Any]:
+        return await self.request("GET", "/v1/reasoning/providers")
+
+    async def compare_providers(self, providers: list[str], prompt: str, *, consent: bool) -> dict[str, Any]:
+        if consent is not True:
+            raise ValueError("Explicit comparison consent is required")
+        selected = list(providers)
+        catalog = await self.inference_providers()
+        if not 2 <= len(selected) <= 4 or len(set(selected)) != len(selected) or not set(selected) <= set(catalog["providers"]):
+            raise ValueError("Comparison aliases unavailable")
+        return await self.request("POST", "/v1/reasoning/providers/compare",
+                            json={"providers": selected, "prompt": prompt, "consent": consent})
+
+    async def create_media_reference(self, media_type: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        return await self.request("POST", "/v1/memories/multimodal",
+                            json={"media_type": media_type, "metadata": metadata or {}, "workspace_id": self.workspace_id})
+
+    async def infer_media(self, reference_id: str, data_base64: str, *, consent: bool) -> dict[str, Any]:
+        if consent is not True:
+            raise ValueError("Explicit image inference consent is required")
+        catalog = await self.inference_providers()
+        if not catalog.get("media_provider"):
+            raise ValueError("Media inference unavailable")
+        return await self.request("POST", "/v1/memories/multimodal/infer",
+                            json={"reference_id": reference_id, "data_base64": data_base64, "consent": consent})
+
+    async def media_description(self, reference_id: str) -> dict[str, Any]:
+        return await self.request("GET", f"/v1/memories/multimodal/{_segment(reference_id)}")
+
+    async def delete_media(self, reference_id: str) -> None:
+        return await self.request("DELETE", f"/v1/memories/multimodal/{_segment(reference_id)}")
 
     async def engineering_projects(self) -> list[engineering.EngineeringProject]:
         """List granted projects in this client's workspace."""

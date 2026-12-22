@@ -22,6 +22,10 @@ available to independent clients. Browse pagination uses `offset` and `limit`;
 | Visible agents, tags and supported values | `/v1/memory-options` | `memories:read` |
 | Memory detail with provenance and job summaries | `/v1/memories/{id}/detail` | `memories:read` and `queue:read`. Audit events require administrator access |
 | Agent memory page and ownership hints | `/v1/agents/{agentId}/memories?workspace_id=...` | `agents:read` and `memories:read` |
+| Review suggestions and disposition | `/v1/memories/critic/review` | Owner with memory read and write. Decisions additionally require an operator and literal `memories:review` |
+| Inference alias discovery and comparison | `/v1/reasoning/providers`, `/v1/reasoning/providers/compare` | Memory read for discovery. Memory write, literal `inference:compare` and consent for dispatch |
+| Media references and descriptions | `/v1/memories/multimodal`, `/infer`, `/{reference_id}` | Owner with memory read and write. Dispatch requires literal `inference:media` and consent |
+| Private engineering memory | `/v1/engineering/projects`, `/read`, `/write` | Local destination, granted repository, literal `engineering:private`, read and per-action permissions |
 | Graph and source evidence | `/v1/graph/entities`, `/v1/graph/relations`, `/v1/graph/neighborhood`, `/v1/graph/entities/{id}` | `memories:read` |
 | Conflict review | `/v1/conflicts`, `/v1/conflicts/{memoryId}/resolve` | `memories:read` or `memories:write` |
 | Consolidation status/history | `/v1/consolidation/status`, `/v1/consolidation/logs`, `/v1/consolidation/logs/{id}` | `memories:read` |

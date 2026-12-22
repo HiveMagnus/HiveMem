@@ -150,7 +150,7 @@ export const result = z.strictObject({
   sequence: z.number().int().nonnegative(),
   retention_days: z.number().int(),
   expires: time,
-  classification: z.literal("synthetic"),
+  classification: z.enum(["synthetic", "private"]),
   choices: z.array(key).optional(),
   indexed_at: time.optional(),
   permissions: z.array(z.enum(["read", "write", "review", "admin"])),
@@ -176,13 +176,15 @@ export const projectGrant = z.strictObject({
   epoch: z.uuid(),
   expires: time,
   retention_days: z.number().int().min(1).max(90),
-  classification: z.literal("synthetic"),
+  classification: z.enum(["synthetic", "private"]),
   purpose: z.literal("engineering"),
   vocabulary: z.array(key).min(1).max(400),
   destinations: z.array(destination).min(1),
   targets: z.array(key).max(32),
   proofs: z.array(digest).max(128),
-});
+}).refine((grant) => grant.classification !== "private" ||
+  (grant.destinations.length === 1 && grant.destinations[0] === "local" && !grant.targets.length),
+  "Private projects require local-only access without linked projects");
 export type Grant = z.infer<typeof projectGrant>;
 export type Read = z.infer<typeof read>;
 export type Write = z.infer<typeof write>;

@@ -1139,7 +1139,8 @@ describe("HiveMem TypeScript compatibility core", () => {
     assert.equal(multimodal.body.media_type, "image/png");
 
     const critic = await request<Record<string, unknown>>(baseUrl, "POST", "/v1/memories/critic/review", { memory_id: source.body.id }, adminBearer);
-    assert.equal(critic.status, 501);
+    assert.equal(critic.status, 200);
+    assert.equal(critic.body.status, "pending");
 
     const providerCompare = await request<Record<string, unknown>>(baseUrl, "POST", "/v1/reasoning/providers/compare", { prompt: "compat" }, adminBearer);
     assert.equal(providerCompare.status, 501);

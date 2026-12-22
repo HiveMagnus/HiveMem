@@ -9,6 +9,7 @@ import { createHiveMemServer } from '../src/server.js';
 import { signToken } from '../src/auth.js';
 import type { HiveMemSnapshot } from '../src/persistence.js';
 import type { AuthPrincipal } from '../src/types.js';
+import { buildHiveMemOpenApiSpec } from "../src/openapi.js";
 import { memoryOperations } from '../src/operations.js';
 
 const admin: AuthPrincipal = { agentId: 'operation-fixture', scopes: ['*'], rawClaims: { role: 'admin' } };
@@ -65,15 +66,17 @@ test('all no-content DELETE routes wait for persistence and report its failure',
 });
 
 test('every advertised unavailable route returns 501 without changing complete state', async () => {
+  const spec = buildHiveMemOpenApiSpec() as { paths: Record<string, Record<string, { responses: Record<string, unknown> }>> };
   const store = new InMemoryHiveMemStore();
   store.createWorkspace(admin, { workspace_id: 'fixture', title: 'Fixture' });
   const server = await serve(store);
   try {
     const response = await server.request('GET', '/v1/capabilities/operations'); assert.equal(response.status, 200);
     const { operations } = await response.json() as { operations: Array<{ id: string; state: string; routes: string[] }> };
-    const unavailable = operations.filter((entry) => entry.state === 'unavailable'); assert.equal(unavailable.length, 6);
+    const unavailable = operations.filter((entry) => entry.state === 'unavailable'); assert.equal(unavailable.length, 5);
     for (const operation of unavailable) for (const route of operation.routes) {
       const [method, template] = route.split(' '); const path = template!.replace(':id', 'fixture');
+      if (path.startsWith('/v1/')) assert.ok(spec.paths[path]?.[method!.toLowerCase()]?.responses['501'], path);
       const before = structuredClone(store.snapshot());
       const result = await server.request(method!, path, method === 'GET' ? undefined : {});
       assert.equal(result.status, 501, route); assert.match((await result.json() as { detail: string }).detail, /unavailable/);

@@ -158,7 +158,7 @@ class EngineeringResult(_ResultOptions):
     sequence: Sequence
     retention_days: Positive
     expires: Positive
-    classification: Literal["synthetic"]
+    classification: Literal["synthetic", "private"]
     permissions: list[Literal["read", "write", "review", "admin"]]
     facts: list[EngineeringFact]
     tasks: list[StoredTask]
@@ -228,6 +228,8 @@ def prepare(workspace: str, mode: str, request: EngineeringRead | EngineeringWri
 def receipt(q: dict[str, Any], value: Any) -> EngineeringResult:
     if (not _matches(EngineeringResult, value) or value["workspace_id"] != q["workspace_id"]
             or value["project"] != q.get("target", q["project"])
+            or (value["classification"] == "private" and
+                ("target" in q or q["destination"] != "local" or ("repository" not in q and q.get("view") != "inspect")))
             or ("repository" in q and value["repository"] != q["repository"])):
         raise ValueError("Mismatched engineering scope")
     tasks, lessons = value["tasks"], value["lessons"]

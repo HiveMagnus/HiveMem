@@ -294,6 +294,31 @@ function browserArrayOperation(summary: string, response: string) {
     },
   };
 }
+function unavailableOperation(summary: string) {
+  return {
+    summary, deprecated: true, security: [{ bearerAuth: [] }],
+    responses: {
+      "401": { description: "Authentication required" },
+      "403": { description: "Administrator permission required" },
+      "501": { description: summary },
+    },
+  };
+}
+
+function inferenceOperation(summary: string, response: string, request: string) {
+  const route = browserOperation(summary, response, request);
+  return {
+    ...route, responses: {
+      ...route.responses,
+      "409": { description: "Conflicting request state" },
+      "422": { description: "Invalid data, alias or missing consent" },
+      "429": { description: "Inference budget or capacity reached" },
+      "501": { description: "The installation has no approved route for this operation" },
+      ...(response === "MemoryMediaInference" ? { "502": { description: "The media provider failed" } } : {}),
+    },
+  };
+}
+
 function operation(summary: string): Record<string, unknown> {
   return {
     summary,
@@ -442,7 +467,41 @@ export function buildHiveMemOpenApiSpec(): Record<string, unknown> {
       "/v1/stats": { get: { ...browserOperation("Read memory statistics; agent_id scopes every count to that agent's records (only that agent or an administrator)", "MemoryStats"), parameters: [
         { name: "agent_id", in: "query", schema: { type: "string", pattern: "^[a-z0-9_-]{2,32}$" } },
       ] } },
+      "/v1/backup": { post: unavailableOperation("Use an installation-bound host backup") },
+      "/v1/restore": { post: unavailableOperation("Use isolated host recovery") },
+      "/v1/admin/test-data/cleanup": { post: unavailableOperation("Use scoped workspace cleanup") },
+      "/v1/admin/prune": { post: unavailableOperation("Use scoped workspace retention") },
+      "/v1/auth/tokens": {
+        get: unavailableOperation("Complete token listing unavailable. Use credential generations and revocation."),
+        post: { summary: "Issue a scoped token", security: [{ bearerAuth: [] }], responses: { "201": { description: "Token issued" } } },
+      },
       "/v1/auth/login": { post: operation("Token compatibility login") },
+      "/v1/capabilities": { get: browserOperation("Installed capability versions", "MemoryCapabilities") },
+      "/v1/capabilities/operations": { get: browserOperation("Operation availability and limits", "MemoryOperations") },
+      "/v1/memories/critic/review": {
+        post: {
+          ...browserOperation("Propose or review evidence-linked suggestions without changing source memories", "MemoryCriticReview", "MemoryCriticRequest"),
+          responses: {
+            ...browserOperation("Review", "MemoryCriticReview").responses,
+            "409": { description: "Source evidence or disposition changed" },
+          },
+        },
+      },
+      "/v1/reasoning/providers": { get: browserOperation("Emberpath aliases authorized for this principal", "MemoryProviders") },
+      "/v1/reasoning/providers/compare": {
+        post: inferenceOperation("Compare a consented prompt across approved Emberpath aliases", "MemoryComparison", "MemoryComparisonRequest"),
+      },
+      "/v1/memories/multimodal": {
+        post: browserOperation("Store media metadata without fetching or processing any content", "MemoryMediaReference", "MemoryMediaReferenceRequest"),
+      },
+      "/v1/memories/multimodal/infer": {
+        post: inferenceOperation("Describe a consented PNG or JPEG through the configured Emberpath alias", "MemoryMediaInference", "MemoryMediaInferenceRequest"),
+      },
+      "/v1/memories/multimodal/{reference_id}": {
+        parameters: [{ name: "reference_id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        get: browserOperation("Read the authorized derived image description", "MemoryMediaInference"),
+        delete: { summary: "Delete the owned reference and derived content", security: [{bearerAuth: []}], responses: { "204": {description: "Deleted"} } },
+      },
       "/v1/engineering/projects": {get:browserOperation("List explicitly granted engineering projects","EngineeringProjects")},
       "/v1/engineering/read": {post:browserOperation("Inspect, preview, view history or resume a scoped task","EngineeringResult","EngineeringRead")},
       "/v1/engineering/write": {post:browserOperation("Record a scoped engineering revision with expected sequence and operation UUID","EngineeringResult","EngineeringWrite")},

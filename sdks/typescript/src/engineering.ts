@@ -65,7 +65,7 @@ const projects = record({ projects: list(project) });
 const result = record({
   workspace_id: key, project: key, repository: digest, sequence,
   revision: (v): v is string | null => v === null || commit(v),
-  retention_days: time, expires: time, classification: oneOf("synthetic"),
+  retention_days: time, expires: time, classification: oneOf("synthetic", "private"),
   permissions: list(oneOf("read", "write", "review", "admin")), facts: list(fact),
   tasks: list(record({ ...stored, status: oneOf("open", "paused", "complete"), task })),
   lessons: list(record({ ...stored, status: oneOf("pending", "approved", "superseded", "withdrawn", "rejected"), lesson })),
@@ -109,6 +109,8 @@ export function prepareEngineering(workspace: string, mode: "read" | "write",
   const body = JSON.stringify({ destination: "local", ...q, workspace_id: workspace, repository: expectedRepository });
   function receipt(value: unknown): EngineeringResult {
     if (!result(value) || value.workspace_id !== workspace || value.project !== (target ?? q.project) ||
+        (value.classification === "private" && (target || ("destination" in q && q.destination !== undefined && q.destination !== "local") ||
+          (!expectedRepository && !("view" in q && q.view === "inspect")))) ||
         (expectedRepository !== undefined && value.repository !== expectedRepository))
       throw new Error("Mismatched engineering scope");
     if ("action" in q) {

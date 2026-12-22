@@ -281,6 +281,15 @@ test("an account link's scopes cap what Oathweave grants, including admin", asyn
     links[0]!.scopes = ["memories:read", "sessions:read"];
     permissions = ["hivemem:*"];
     assert.deepEqual((await me()).scopes.sort(), ["memories:read", "sessions:read"]);
+    const explicit = ["memories:review", "engineering:private", "engineering:read", "engineering:write",
+      "engineering:review", "engineering:admin", "inference:compare", "inference:media"];
+    links[0]!.scopes = ["memories:read", ...explicit];
+    for (const wildcard of [["hivemem:*"], ["hivemem:memories:*", "hivemem:engineering:*", "hivemem:inference:*"]]) {
+      permissions = wildcard;
+      assert.deepEqual((await me()).scopes, ["memories:read"]);
+    }
+    permissions = explicit.map(scope => "hivemem:" + scope);
+    assert.deepEqual((await me()).scopes, explicit);
     // No ceiling keeps today's behaviour: every hivemem: permission applies.
     delete links[0]!.scopes;
     permissions = ["hivemem:admin:all"];

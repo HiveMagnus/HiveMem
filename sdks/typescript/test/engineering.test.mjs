@@ -121,3 +121,11 @@ test('Engineering supports version-bound task actions and lesson review with no 
     assert.equal((await client.engineeringWrite({ ...base, action, ...args, operation: randomUUID() })).sequence, 3);
   }
 });
+
+test('private projects can be inspected locally and require a pinned repository for writes', async () => {
+  const { client } = fixture(() => Response.json({ ...envelope, classification: 'private' }));
+  assert.equal((await client.engineeringRead(read)).classification, 'private');
+  assert.equal((await client.engineeringWrite(write, repository)).sequence, 3);
+  await assert.rejects(client.engineeringWrite(write), /Mismatched/);
+  await assert.rejects(client.engineeringRead({ ...read, destination: 'synthetic-codex', view: 'preview' }, repository), /Mismatched/);
+});

@@ -106,6 +106,7 @@ export class EngineeringStore {
       g.expires > Date.now() &&
       g.destinations.some((x) => x === destination) &&
       a.scopes.includes("engineering:read") &&
+      (g.classification !== "private" || (destination === "local" && a.scopes.includes("engineering:private"))) &&
       (ws === undefined ||
         (Array.isArray(ws) && ws.includes(g.workspace_id))) &&
       this.membership(a, g.workspace_id)
@@ -138,7 +139,9 @@ export class EngineeringStore {
           g.targets.includes(q.target) &&
           q.target !== g.project,
       );
-      return get(q.target);
+      const target = get(q.target);
+      check(target.classification === g.classification);
+      return target;
     }
     return g;
   }
@@ -160,6 +163,10 @@ export class EngineeringStore {
   }
   private async run(a: AuthPrincipal, q: Read | Write): Promise<View> {
     const g = this.authorize(a, q);
+    // Local inspection discovers the binding used by the browser review flow.
+    // Every other private operation must supply the expected repository.
+    if (g.classification === "private" && !("view" in q && q.view === "inspect"))
+      check(q.repository === g.repository);
     check(!q.repository || q.repository === g.repository);
     const permissions = (["read", "write", "review", "admin"] as const).filter(
       (k) => a.scopes.includes("engineering:" + k),
@@ -234,7 +241,8 @@ export class EngineeringStore {
     // Require a fresh enrollment epoch instead of reinterpreting records.
     check(!raw || state.vocabulary === hash(g.vocabulary), 503);
     check(
-      v.repository === g.repository &&
+      v.classification === g.classification &&
+        v.repository === g.repository &&
         v.project === g.project &&
         v.workspace_id === g.workspace_id,
       503,
@@ -259,6 +267,7 @@ export class EngineeringStore {
               (candidate) =>
                 candidate.workspace_id === g.workspace_id &&
                 candidate.project === f.value &&
+                candidate.classification === g.classification &&
                 this.allowed(a, candidate, q.destination),
             )),
       );

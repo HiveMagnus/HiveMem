@@ -110,7 +110,10 @@ Authenticated `POST` routes that change state (memories, batches, sessions, know
 webhooks, workspaces, peers, queue actions and the like) accept an `Idempotency-Key` header
 (alias `X-Idempotency-Key`; 1-255 visible ASCII characters). Searches, context, chat, embedding
 and the token-issuing routes (`/v1/auth/*`, `/v1/actor-credentials/*`, `/v1/agents/register`)
-ignore it.
+ignore it. Critic review, media inference and provider comparison also bypass
+the process replay cache so private results cannot be replayed after access
+changes. The SDKs do not retry these requests on upstream failures. Recheck
+the current disposition or image description after a lost acknowledgment.
 
 - The first request with a key runs normally. Its 2xx answer is recorded for the calling
   principal before persistence is awaited, so a retry after a `503` ("write outcome is
@@ -211,7 +214,8 @@ multiply Qdrant probes and queue scans.
 | Peer Cards | `DELETE` | `/v1/peers/{peer_id}/card/{card_id}` | Delete peer card |
 | Peer Cards | `POST` | `/v1/peers/{peer_id}/card/rebuild` | Queue card rebuild/dream |
 | Peer Cards | `POST` | `/v1/peers/{peer_id}/card/review` | Review active/stale card state |
-| Reasoning | `POST` | `/v1/reasoning/providers/compare` | Unavailable (501); reasoning is local and deterministic |
+| Reasoning | `GET` | `/v1/reasoning/providers` | Permitted aliases |
+| Reasoning | `POST` | `/v1/reasoning/providers/compare` | Optional consented Emberpath comparison |
 | Reasoning | `POST` | `/v1/peers/{peer_id}/dream` | Queue peer dream consolidation |
 | Lifecycle | `POST` | `/v1/lifecycle/retention/apply` | Retention dry-run/apply |
 | Lifecycle | `POST` | `/v1/lifecycle/forget-me` | Subject deletion/anonymization dry-run/apply |
@@ -219,7 +223,10 @@ multiply Qdrant probes and queue scans.
 | Lifecycle | `POST` | `/v1/memories/compactions` | Store compaction provenance |
 | Lifecycle | `POST` | `/v1/memories/negotiations` | Store negotiation proposal |
 | Lifecycle | `POST` | `/v1/memories/multimodal` | Attach multimodal reference |
-| Lifecycle | `POST` | `/v1/memories/critic/review` | Unavailable (501) |
+| Lifecycle | `POST` | `/v1/memories/critic/review` | Evidence-linked suggestions and human disposition |
+| Lifecycle | `POST` | `/v1/memories/multimodal/infer` | Optional consented image description |
+| Lifecycle | `GET` | `/v1/memories/multimodal/{reference_id}` | Read the owned image description |
+| Lifecycle | `DELETE` | `/v1/memories/multimodal/{reference_id}` | Remove reference and derived description |
 | Memories | `GET` | `/v1/memory-options` | Visible agents, tags and supported values |
 | Memories | `GET` | `/v1/memories/{memory_id}/detail` | Memory, provenance, readable relationships, permitted jobs and admin audit events |
 | Agents | `GET` | `/v1/agents/{agent_id}/memories` | Page through readable memories in the selected workspace |
@@ -290,14 +297,14 @@ A missing replacement blocks retirement of that workflow.
 | `POST` | `/dashboard/api/memories/compactions` | `/v1/memories/compactions` | `memories:write` | Store a compaction |
 | `POST` | `/dashboard/api/memories/negotiations` | `/v1/memories/negotiations` | `memories:write` | Store a proposal |
 | `POST` | `/dashboard/api/memories/multimodal` | `/v1/memories/multimodal` | `memories:write` | References and metadata only |
-| `POST` | `/dashboard/api/memories/critic/review` | `/v1/memories/critic/review` | `memories:write` | Both return 501 |
+| `POST` | `/dashboard/api/memories/critic/review` | `/v1/memories/critic/review` | `memories:write` | Both require memories:read too. Decisions require the bearer API and explicit review scope |
 | `GET` | `/dashboard/api/consolidation/status` | `/v1/consolidation/status` | `memories:read` | Consolidation status |
 | `GET` | `/dashboard/api/consolidation/logs` | `/v1/consolidation/logs` | `memories:read` | Run list |
 | `GET` | `/dashboard/api/consolidation/logs/{run_id}` | `/v1/consolidation/logs/{run_id}` | `memories:read` | Run detail |
 | `GET` | `/dashboard/api/peers/{peer_id}/conclusions` | `/v1/peers/{peer_id}/conclusions` | `memories:read` | Preserve paginate and cursor |
 | `GET` | `/dashboard/api/peers/{peer_id}/representation` | `/v1/peers/{peer_id}/representation` | `memories:read` | Peer representation |
 | `POST` | `/dashboard/api/peers/{peer_id}/dream` | `/v1/peers/{peer_id}/dream` | `memories:write` | Schedule a dream |
-| `POST` | `/dashboard/api/reasoning/providers/compare` | `/v1/reasoning/providers/compare` | `memories:write` | Both return 501 |
+| `POST` | `/dashboard/api/reasoning/providers/compare` | `/v1/reasoning/providers/compare` | `memories:write` | Cookie returns 501. Direct comparison needs an approved gateway and explicit consent and scope |
 | `GET` | `/dashboard/api/webhooks` | `/v1/webhooks` | `webhooks:read` | List endpoints |
 | `POST` | `/dashboard/api/webhooks` | `/v1/webhooks` | `webhooks:write` | Create endpoint |
 | `POST` | `/dashboard/api/webhooks/test` | `/v1/webhooks/test` | `webhooks:write` | Queue delivery |
@@ -315,8 +322,7 @@ search, queue status and the graph. Native clients can call `POST /v1/memories/s
 Ignore the placeholder links returned by the compatibility palette.
 
 Consult `GET /v1/capabilities/operations` before offering critic review, provider
-comparison, media inference or engineering memory. Engineering memory currently
-accepts synthetic projects only and is separate from dashboard compatibility.
+comparison, media inference or engineering memory. Engineering memory is separate from dashboard compatibility.
 
 ### Store a Memory
 
@@ -1044,7 +1050,48 @@ Peer-card endpoints are first-class convenience routes over `kind="peer_card"` c
 
 `POST /v1/peers/{peer_id}/dream` queues dream-like consolidation for the peer. The worker deduplicates redundant conclusions, flags changed/conflicting state, infers repeated patterns, and refreshes peer cards. Reasoning runs locally and deterministically; no external provider is called.
 
-`POST /v1/reasoning/providers/compare` is unavailable (501): there are no external reasoning providers to compare.
+### Optional Emberpath inference
+
+The normal memory pipeline stays local. To opt in, configure
+`HIVEMEM_EMBERPATH_ENDPOINT` with an HTTPS URL ending in `/v1/chat/completions`
+(HTTP only on loopback) and set `HIVEMEM_EMBERPATH_API_KEY` to a dedicated,
+quota-limited Emberpath credential. The credential must restrict the approved
+models and upstreams. Review routing, fallback, data retention and costs in
+Emberpath before enabling a route. Alias names identify the routes selected by
+the operator and do not attest which physical backend answered.
+
+- For comparison, set `HIVEMEM_EMBERPATH_ALIASES` to two to 32 distinct comma-separated
+  aliases. For image descriptions, set `HIVEMEM_EMBERPATH_MEDIA_ALIAS` to one
+  vision alias. Configure either feature independently.
+- Each principal can start six requests per minute by default
+  (`HIVEMEM_EMBERPATH_REQUESTS_PER_MINUTE`, 1–600). Eight concurrent requests
+  are allowed per process. The total requested completion budget defaults to
+  512 tokens (`HIVEMEM_EMBERPATH_MAX_OUTPUT_TOKENS`, 32–4096), divided equally
+  over the selected aliases. Each upstream call has a 15-second timeout
+  (`HIVEMEM_EMBERPATH_TIMEOUT_MS`, 100–60000 ms) and 128 KiB response limit.
+  Configure a separate billing limit at the gateway.
+- `GET /v1/reasoning/providers` requires `memories:read` and returns allowed
+  aliases, the media alias or null and the token budget. Capability flags
+  `provider_comparison: "emberpath-v1"` and `multimodal: "inference-v1"`
+  indicate configured route grants. Explicit inference scopes must appear on
+  the principal. An administrator role, wildcard or local scope ceiling alone
+  does not authorize external requests.
+
+`POST /v1/reasoning/providers/compare` requires `memories:write` and the
+literal `inference:compare` scope. Supply only the prompt you intend to send.
+No memories, retrieved context or session history are automatically included.
+
+```json
+{"providers":["first","second"],"prompt":"Explain this synthetic example.","consent":true}
+```
+
+Select two to four distinct allowed aliases with a prompt of up to 4096
+characters. Per-alias results preserve request order and report `status` as
+`ok` or `failed`. Check each status even on HTTP 200. Successful results carry
+text and provider-reported usage, or null when usage is unavailable. Neither
+the prompt nor the result enters the HiveMem store. The cookie API cannot
+dispatch comparison requests. A disabled comparison endpoint returns 501.
+
 
 `POST /v1/memories/forgetting/review` schedules a review-only `forgetting_review` job. Results recommend prune, compress, merge, or anonymize actions for stale, superseded, low-confidence, duplicate, long low-importance, or sensitive memories; no destructive action is applied automatically.
 
@@ -1066,7 +1113,43 @@ POST /v1/memories/critic/review
 
 Each account may have at most `HIVEMEM_OPEN_NEGOTIATIONS_PER_PRINCIPAL` (default 20) negotiation jobs pending or running and at most `HIVEMEM_MULTIMODAL_REFERENCES_PER_PRINCIPAL` (default 1000) multimodal references stored; a request beyond either answers `429`. A multimodal reference's `metadata` may serialize to at most 16384 bytes (`422` beyond).
 
-Compaction records and memory-negotiation proposals are review artifacts stored as derived operator records. `POST /v1/memories/critic/review` is unavailable (501). Multimodal references are attached to memory metadata with URI, thumbnail, extracted text, and provenance so context APIs can include safe file/image/audio references without loading binary payloads into shared memory.
+### Review and media ownership
+
+`POST /v1/memories/critic/review` with `{"memory_id":"..."}` evaluates the
+caller's current memory for low confidence, absent observation time, missing
+tags, shared sensitive content and contradictions. It requires memory read
+and write access and returns evidence-linked suggestions without editing the
+source. An empty suggestions list is possible. Repeating a request for
+the same evidence returns its existing review. The response contains
+`review_id`, `memory_id`, `workspace_id`, `evidence_sha256`, `suggestions`,
+`status`, `created_at` and, after disposition, `decided_at`.
+
+A human reviewer sends `{"review_id":"...","decision":"approve"}` or chooses
+`reject`. This requires the owning account, the literal `memories:review` scope
+and a verified Oathweave user session or native administrative bearer. The
+compatibility cookie can only request suggestions. A conflicting decision or a
+changed source returns 409. Identical decisions are idempotent and produce
+one `critic.decision` audit disposition. A separate authorized memory edit
+is required to apply any suggestion. Check `critic: "review-v1"` before use.
+
+`POST /v1/memories/multimodal` stores reference metadata. It never downloads a
+URI. For image inference, create a reference with `media_type` equal to
+`image/png` or `image/jpeg`, then send its `reference_id`, canonical
+`data_base64` and `consent: true` to `POST /v1/memories/multimodal/infer`.
+The caller must own the reference and hold memory read and write access
+and literal `inference:media`. The selected image, including any embedded
+metadata, goes to the configured vision route. Strip unwanted metadata
+before submission. The server checks signatures, frame dimensions (up to
+16 megapixels) and size (512 KiB decoded) before dispatch. The normal
+request-body limit also applies. Audio and video stay metadata-only.
+
+Only one inference can complete per reference. Read its description through
+`GET /v1/memories/multimodal/{reference_id}` as the owner. HiveMem keeps
+the returned text, alias, creation time, input digest and reported usage
+with the reference. It does not retain image bytes or include the result in
+ordinary retrieval. Use `DELETE` on the same path to remove the reference and
+description together (204). Deletion during an in-flight inference prevents
+a late response from recreating the record. Treat model output as untrusted.
 
 ---
 
@@ -1235,9 +1318,8 @@ without changing durable state. Partial queue controls expose only state-valid
 actions: pending work can run or be cancelled, failed/dead-letter work can be
 run, retried, or cancelled, and completed work cannot be retried or cancelled.
 
-HTTP backup, HTTP restore, workspace import, unscoped cleanup/prune, critic
-review, external provider comparison, and complete issued-token inventory are
-currently unavailable. Use the installation-bound backup and lifecycle tools
+HTTP backup, HTTP restore, unscoped cleanup/prune and complete issued-token inventory
+remain unavailable. Scoped workspace import supports preview and apply. Use the installation-bound backup and lifecycle tools
 where the matrix directs. Archives and credentials of separate installations
 remain separate.
 
@@ -1804,7 +1886,14 @@ It does not remove host transcripts, recovery archives or the new value-free bou
 Deleted preference revisions remain excluded from historical search and context even with
 `as_of` or `include_deleted`. Ordinary non-preference time travel is unaffected.
 
-## Engineering Memory (opt-in synthetic preview)
+## Engineering Memory (opt-in)
+
+Real project grants use `classification: "private"` and require the literal
+`engineering:private` scope in addition to each operation's explicit grants.
+These projects allow only the local destination and no cross-project links.
+Pass the enrolled repository digest for every operation except local inspection.
+The synthetic Codex adapter cannot read private projects. Private project
+support does not grant Lucent access, collect code or enable background indexing.
 
 See the [storage and authorization decision](docs/decisions/0002-engineering-memory.md) and [local adapter](integrations/codex/README.md). Check for `engineering: "v1"` on `GET /v1/capabilities` before sending any records. The server advertises this capability only on the configured durable path. Grant validation still applies to each request.
 

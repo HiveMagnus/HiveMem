@@ -10,6 +10,18 @@
 
 ### Added
 
+- HiveMem can propose evidence-linked critiques, record explicit reviewer
+  decisions and refuse stale or conflicting decisions. Suggestions never
+  modify the source memory.
+- Optional Emberpath comparison and PNG/JPEG inference require operator
+  configuration, literal permissions, explicit consent and request budgets.
+  Local reasoning and reference-only uploads remain available.
+- Engineering Memory supports individually granted private projects with a
+  separate permission, repository checks and no access by the synthetic adapter.
+- Both SDKs expose direct dashboard reads, operation discovery, review and
+  inference methods. Wildcard grants cannot acquire explicit-only permissions
+  through an account-link ceiling.
+
 - Bearer clients can read memory options, memory details with permitted job
   summaries and per-agent memory pages. Combined reads check both resource
   scopes. Existing dashboard cookie permissions remain unchanged.

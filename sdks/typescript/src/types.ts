@@ -332,3 +332,54 @@ export interface KnowledgeSourceSyncResponse {
   superseded_ids: string[];
   retired_ids: string[];
 }
+
+export interface MemoryCriticReview {
+  review_id: string;
+  memory_id: string;
+  workspace_id: string;
+  evidence_sha256: string;
+  suggestions: string[];
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+  decided_at?: string;
+}
+
+export interface InferenceUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+}
+
+export interface InferenceProviders {
+  providers: string[];
+  media_provider: string | null;
+  max_output_tokens: number;
+}
+
+export interface ProviderComparison {
+  results: Array<{ provider: string; status: "ok"; text: string; usage: InferenceUsage | null }
+    | { provider: string; status: "failed" }>;
+}
+
+export interface MediaReference {
+  reference_id: string;
+  workspace_id: string;
+  media_type: string;
+  status: "recorded";
+  metadata: Record<string, unknown>;
+}
+
+export interface MediaInference {
+  reference_id: string;
+  workspace_id: string;
+  media_type: "image/png" | "image/jpeg";
+  source_sha256: string;
+  provider: string;
+  text: string;
+  usage: InferenceUsage | null;
+  created_at: string;
+}
+
+export interface MemoryOperations {
+  operations: Array<{ id: string; state: "implemented" | "partial" | "unavailable"; routes: string[]; effect: string }>;
+}

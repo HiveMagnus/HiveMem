@@ -215,6 +215,9 @@ All configuration comes from environment variables. Only `HIVEMEM_JWT_SECRET` is
 | `QDRANT_API_KEY` | unset | Sent to Qdrant when set. |
 | `HIVEMEM_TLS_CERT_FILE`, `HIVEMEM_TLS_KEY_FILE` | unset | PEM certificate and key. Set both to serve HTTPS; set neither for plain HTTP. |
 | `HIVEMEM_METRICS_TOKEN` | unset | Static bearer token (32+ characters) for `GET /metrics`; admin JWTs always work. |
+| `HIVEMEM_EMBERPATH_ENDPOINT`, `HIVEMEM_EMBERPATH_API_KEY` | unset | Dedicated gateway and scoped credential for [opt-in inference](../HIVEMEM_API.md#optional-emberpath-inference) |
+| `HIVEMEM_EMBERPATH_ALIASES`, `HIVEMEM_EMBERPATH_MEDIA_ALIAS` | unset | Approved comparison aliases and optional image alias |
+| `HIVEMEM_EMBERPATH_MAX_OUTPUT_TOKENS`, `HIVEMEM_EMBERPATH_REQUESTS_PER_MINUTE`, `HIVEMEM_EMBERPATH_TIMEOUT_MS` | 512, 6, 15000 | Total completion budget, per-principal requests and upstream timeout |
 | `HIVEMEM_EMBEDDING_ENDPOINT` | unset | Optional OpenAI-compatible embeddings URL (HTTPS, or HTTP on loopback). Also set `HIVEMEM_EMBEDDING_MODEL`, `HIVEMEM_EMBEDDING_REVISION`, `HIVEMEM_EMBEDDING_DIMENSIONS`, `HIVEMEM_SEMANTIC_COLLECTION` (must start with `hivemem_shadow_`), and `HIVEMEM_EMBEDDING_API_KEY` if the endpoint needs a key. |
 
 Run `hivemem-server env-schema` for the machine-readable list of the settings above. The server

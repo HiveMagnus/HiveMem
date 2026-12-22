@@ -134,9 +134,8 @@ def _id_methods(cls: type) -> list[tuple[str, list[str]]]:
     methods = []
     for name in sorted(_public_methods(cls)):
         parameters = [parameter for parameter in inspect.signature(getattr(cls, name)).parameters.values() if parameter.name != "self"]
-        # create_workspace sends its ID in the body, which the server validates; every other
-        # method that takes an ID first puts it in the path.
-        if name != "create_workspace" and parameters and parameters[0].name.endswith("_id") and parameters[0].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD:
+        # These methods send the ID as a JSON field. All other leading IDs become path segments.
+        if name not in {"create_workspace", "critic_review", "decide_review", "infer_media"} and parameters and parameters[0].name.endswith("_id") and parameters[0].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD:
             others = [parameter.name for parameter in parameters[1:] if parameter.default is inspect.Parameter.empty and parameter.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD]
             methods.append((name, others))
     return methods
@@ -306,3 +305,43 @@ def test_memory_and_relationship_types_match_the_typescript_sdk() -> None:
     assert MEMORY_TYPES == _ts_union("MemoryType")
     assert set(REFLECTIVE_MEMORY_TYPES) <= set(MEMORY_TYPES)
     assert get_args(RelationshipType) == _ts_union("MemoryRelationshipType")
+
+
+def test_review_and_inference_methods_do_not_retry_external_requests():
+    seen, transport = _recording({
+        "/v1/reasoning/providers": httpx.Response(200, json={"providers": ["alpha", "beta"], "media_provider": "vision"}),
+        "/v1/reasoning/providers/compare": httpx.Response(503),
+        "/v1/memories/multimodal/infer": httpx.Response(503),
+    })
+    with HiveMemClient(base_url="https://memory.example.com", workspace_id="demo", token="fixture", transport=transport) as c:
+        with pytest.raises(ValueError):
+            c.compare_providers(["alpha", "beta"], "fixture", consent=False)
+        with pytest.raises(ValueError):
+            c.infer_media("sample", "AAAA", consent=False)
+        assert not seen
+        c.memory_options()
+        c.memory_detail("sample")
+        c.agent_memories("person")
+        c.queue_runbook("job")
+        c.critic_review("sample")
+        c.decide_review("review", "reject")
+        assert seen[2].url.params["workspace_id"] == "demo"
+        assert [request.url.path for request in seen] == [
+            "/v1/memory-options", "/v1/memories/sample/detail", "/v1/agents/person/memories",
+            "/v1/queue/jobs/job/runbook", "/v1/memories/critic/review", "/v1/memories/critic/review",
+        ]
+        with pytest.raises(HiveMemHTTPError):
+            c.compare_providers(["alpha", "beta"], "fixture", consent=True)
+
+    async def check_async():
+        async_seen, async_transport = _recording({
+            "/v1/reasoning/providers": httpx.Response(200, json={"providers": [], "media_provider": "vision"}),
+            "/v1/memories/multimodal/infer": httpx.Response(503),
+        })
+        async with AsyncHiveMemClient(base_url="https://memory.example.com", token="fixture", transport=async_transport) as c:
+            with pytest.raises(HiveMemHTTPError):
+                await c.infer_media("sample", "AAAA", consent=True)
+        assert sum(request.url.path.endswith("/infer") for request in async_seen) == 1
+
+    asyncio.run(check_async())
+    assert sum(request.url.path.endswith("/compare") for request in seen) == 1

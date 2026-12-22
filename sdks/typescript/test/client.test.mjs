@@ -394,3 +394,32 @@ test("unsettled preference is a marker and a stale revision cannot be reused", a
   assert.deepEqual(await client.readPreference({...input,id}),{state:'tentative',value:null});
   await assert.rejects(client.readPreference({...input,id,revision:'d'.repeat(64)}),/stale/);
 });
+
+test('scoped dashboard reads, critic decisions and opt-in inference use the bearer client', async () => {
+  const paths = [];
+  const client = new HiveMem({ workspaceId: 'sample', baseUrl: 'https://memory.example.com', token: 'fixture', retryBaseDelayMs: 0,
+    fetchImpl: async (url, init) => {
+      assert.equal(init.headers.get("Authorization"), 'Bearer fixture');
+      const path = url.pathname;
+      paths.push(path);
+      if (path === '/v1/reasoning/providers') return Response.json({ providers: ['alpha', 'beta'], media_provider: 'vision' });
+      if (path.endsWith('/compare') || path.endsWith('/infer')) return new Response(null, { status: 503 });
+      if (path === '/v1/agents/actor/memories') assert.equal(url.searchParams.get('workspace_id'), 'sample');
+      return Response.json(JSON.parse(init.body ?? '{}'));
+    } });
+  await assert.rejects(client.compareProviders(['alpha','beta'], 'sample', false), /consent/);
+  await assert.rejects(client.inferMedia('img', 'AAAA', false), /consent/);
+  assert.deepEqual(paths, []);
+  await client.memoryOptions();
+  await client.memoryDetail('mem');
+  await client.agentMemories('actor');
+  await client.queueRunbook('job');
+  assert.deepEqual(paths, ['/v1/memory-options','/v1/memories/mem/detail','/v1/agents/actor/memories','/v1/queue/jobs/job/runbook']);
+  assert.deepEqual(await client.criticReview('mem'), { memory_id: 'mem' });
+  assert.deepEqual(await client.decideReview('review', 'reject'), { review_id: 'review', decision: 'reject' });
+  assert.deepEqual(await client.createMediaReference('image/png'), { media_type: 'image/png', metadata: {}, workspace_id: 'sample' });
+  await assert.rejects(client.compareProviders(['alpha','beta'], 'sample', true));
+  await assert.rejects(client.inferMedia('img', 'AAAA', true));
+  assert.equal(paths.filter(path => path.endsWith('/compare')).length, 1);
+  assert.equal(paths.filter(path => path.endsWith('/infer')).length, 1);
+});

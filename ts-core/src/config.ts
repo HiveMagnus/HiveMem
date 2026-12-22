@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { isUsableSigningSecret } from "./auth.js";
 import { ADMIN_SCOPE, ISSUE_TOKEN_DEFAULT_TTL_SECONDS, ISSUE_TOKEN_MAX_TTL_SECONDS, ISSUE_TOKEN_MIN_TTL_SECONDS, TOKEN_ROLES } from "./issue-token.js";
 import { qdrantUrlFromEnv } from "./persistence.js";
+import { inferenceSettings } from "./emberpath-inference.js";
 import { semanticConfig } from "./semantic-index.js";
 import { readJsonBounded } from "@hivemagnus/hive-common/fetch";
 
@@ -113,6 +114,11 @@ export function resolveConfig(env: NodeJS.ProcessEnv = process.env): ResolvedCon
     }
   }
 
+  try {
+    inferenceSettings(env);
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
   let semantic = false;
   try {
     semantic = semanticConfig(env) !== null;
@@ -272,7 +278,7 @@ export function envSchema(): EnvSchema {
       { name: "HIVEMEM_TS_CORE_HOST", required: false, secret: false, default: DEFAULT_HOST, description: "Interface to listen on. Use 0.0.0.0 only behind TLS or a trusted proxy." },
       { name: "HIVEMEM_WEB_PORT", required: false, secret: false, default: String(DEFAULT_PORT), description: "TCP port to listen on (HIVEMEM_TS_CORE_PORT overrides it)." },
       { name: "HIVEMEM_INITIAL_ACCOUNT_FILE", required: false, secret: false, description: "Protected first-start identity enrollment contract. Requires an empty store or the exact previous bootstrap marker; never links accounts by name or email." },
-      { name: "HIVEMEM_ENGINEERING_DIR", required: false, secret: false, description: "Optional private directory for synthetic engineering grants and independent recovery fences. Requires Qdrant." },
+      { name: "HIVEMEM_ENGINEERING_DIR", required: false, secret: false, description: "Optional private directory for project-specific engineering grants and independent recovery fences. Requires Qdrant." },
       { name: "HIVEMEM_STORAGE_PATH", required: false, secret: false, default: "${HIVE_HOME:-~/.hive}/memory", description: "Local state directory: writer lock, write-recovery journal, and token revocation list. Created with mode 0700." },
       { name: "HIVEMEM_TS_PERSISTENCE", required: false, secret: false, default: "qdrant", description: "\"qdrant\" stores data in Qdrant. \"memory\" is a volatile opt-in for tests and demos; all data is lost when the server stops." },
       { name: "HIVEMEM_QDRANT_URL", required: false, secret: false, default: DEFAULT_QDRANT_URL, description: "Qdrant REST base URL. Keep Qdrant bound to localhost or a private network." },
@@ -280,6 +286,13 @@ export function envSchema(): EnvSchema {
       { name: "HIVEMEM_TLS_CERT_FILE", required: false, secret: false, description: "PEM certificate path. Set together with HIVEMEM_TLS_KEY_FILE to serve HTTPS; unset serves plain HTTP." },
       { name: "HIVEMEM_TLS_KEY_FILE", required: false, secret: false, description: "PEM private key path for HIVEMEM_TLS_CERT_FILE." },
       { name: "HIVEMEM_METRICS_TOKEN", required: false, secret: true, description: "Optional bearer token (at least 32 characters) for GET /metrics; without it /metrics needs an admin JWT." },
+      { name: "HIVEMEM_EMBERPATH_ENDPOINT", required: false, secret: false, description: "Optional trusted Emberpath /v1/chat/completions URL. Requires HTTPS except on loopback." },
+      { name: "HIVEMEM_EMBERPATH_API_KEY", required: false, secret: true, description: "Dedicated key for the selected Emberpath aliases with its own quotas. Required for inference." },
+      { name: "HIVEMEM_EMBERPATH_ALIASES", required: false, secret: false, description: "Two to 32 distinct, comma-separated aliases allowed for provider comparison." },
+      { name: "HIVEMEM_EMBERPATH_MEDIA_ALIAS", required: false, secret: false, description: "Explicit vision alias for authorized image inference." },
+      { name: "HIVEMEM_EMBERPATH_MAX_OUTPUT_TOKENS", required: false, secret: false, default: "512", description: "Shared completion token budget per request, 32 to 4096." },
+      { name: "HIVEMEM_EMBERPATH_REQUESTS_PER_MINUTE", required: false, secret: false, default: "6", description: "Inference requests per principal per minute, 1 to 600." },
+      { name: "HIVEMEM_EMBERPATH_TIMEOUT_MS", required: false, secret: false, default: "15000", description: "Time limit for each inference request, 100 to 60000 milliseconds." },
       { name: "HIVEMEM_EMBEDDING_ENDPOINT", required: false, secret: false, description: "Optional OpenAI-compatible /v1/embeddings URL (HTTPS, or HTTP on loopback) for a semantic shadow index. Requires the other HIVEMEM_EMBEDDING_* settings." },
       { name: "HIVEMEM_EMBEDDING_API_KEY", required: false, secret: true, description: "Bearer key for HIVEMEM_EMBEDDING_ENDPOINT, if it needs one." },
       { name: "HIVEMEM_EMBEDDING_MODEL", required: false, secret: false, description: "Embedding model name sent to HIVEMEM_EMBEDDING_ENDPOINT." },

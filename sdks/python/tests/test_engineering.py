@@ -142,3 +142,14 @@ def test_async_revision_actions_and_pending_review():
                 req = dict(BASE, action=action, operation=str(uuid.uuid4()), **fields)
                 assert (await c.engineering_write(req))["sequence"] == 3
     asyncio.run(run())
+
+
+def test_private_project_is_local_and_repository_bound():
+    with HiveMemClient(**config(response(dict(RESULT, classification="private")))) as c:
+        assert c.engineering_read(READ)["classification"] == "private"
+        assert c.engineering_write(WRITE, expected_repository=REPOSITORY)["sequence"] == 3
+        with pytest.raises(ValueError, match="Mismatched"):
+            c.engineering_write(WRITE)
+        with pytest.raises(ValueError, match="Mismatched"):
+            c.engineering_read(dict(READ, view="preview", destination="synthetic-codex"),
+                               expected_repository=REPOSITORY)

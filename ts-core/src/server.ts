@@ -10,7 +10,8 @@ import { InMemoryHiveMemStore } from "./store.js";
 import type { AuthPrincipal, ChatResponse } from "./types.js";
 import { ValidationError } from "./validation.js";
 import { TokenRevocationStore } from "./revocation-store.js";
-import { memoryOperations } from './operations.js';
+import { EmberpathInference, inferenceSettings } from './emberpath-inference.js';
+import { availableOperations } from './operations.js';
 import { HIVE_EVENTS_PATH } from "./hive-events.js";
 import { HIVEMEM_AUDIT_EXPORT_PATH, HIVEMEM_AUDIT_READ_PERMISSION, HIVEMEM_AUDIT_READ_SCOPE } from "./audit-export.js";
 import { createHealth } from "@hivemagnus/hive-common/health";
@@ -115,6 +116,8 @@ export function isReadPost(pathname: string): boolean {
 export function acceptsIdempotencyKey(pathname: string): boolean {
   return pathname.startsWith("/v1/")
     && !pathname.startsWith("/v1/engineering/")
+    // Reauthorize evidence and private inference results on every request.
+    && !["/v1/memories/critic/review", "/v1/memories/multimodal/infer", "/v1/reasoning/providers/compare"].includes(pathname)
     && !isReadPost(pathname)
     && !pathname.startsWith("/v1/auth/")
     && !pathname.startsWith("/v1/actor-credentials/")
@@ -312,7 +315,13 @@ function withinCeiling(granted: readonly string[], ceiling: readonly string[] | 
   if (!ceiling) return [...granted];
   const kept = new Set<string>();
   for (const scope of granted) if (ceiling.some((limit) => scopeMatches(limit, scope))) kept.add(scope);
-  for (const limit of ceiling) if (granted.some((scope) => scopeMatches(scope, limit))) kept.add(limit);
+  for (const limit of ceiling) {
+    // An explicit-only permission must originate in the signed grant. A local
+    // ceiling can narrow a wildcard for ordinary access, never manufacture a
+    // review, project or external-disclosure grant from it.
+    if (limit.startsWith("engineering:") || limit.startsWith("inference:") || limit === "memories:review") continue;
+    if (granted.some((scope) => scopeMatches(scope, limit))) kept.add(limit);
+  }
   return [...kept];
 }
 
@@ -341,6 +350,7 @@ function requiredScope(method: string, pathname: string): string | null {
   }
   if (pathname.startsWith("/v1/webhooks")) return method === "GET" ? "webhooks:read" : "webhooks:write";
   if (pathname === "/v1/stats" || (method === "GET" && pathname === "/v1/memory-options")) return "memories:read";
+  if (pathname === "/v1/reasoning/providers" && method === "GET") return "memories:read";
   if (pathname === "/v1/embed" || pathname.startsWith("/v1/lifecycle") || pathname.startsWith("/v1/reasoning")) return "memories:write";
   return null;
 }
@@ -563,6 +573,8 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
   const maxBodyBytes = options.maxBodyBytes ?? Number.parseInt(process.env.HIVEMEM_MAX_BODY_BYTES ?? "1048576", 10);
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes < 1024) throw new Error("HIVEMEM_MAX_BODY_BYTES must be an integer of at least 1024");
   const store = options.store ?? new InMemoryHiveMemStore();
+  const configured = inferenceSettings();
+  const inference = configured ? new EmberpathInference(configured) : undefined;
   const engineering=options.engineering && store.capabilities().storage==="qdrant"
     ? new EngineeringStore(options.engineering.directory,options.engineering.backend,(principal,workspace)=>{
         try {
@@ -913,12 +925,16 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
       }
       if (method === "POST" && url.pathname === "/dashboard/api/memories/critic/review") {
         const principal = dashboardCookieAuth(request, response, requestId, jwtSecret, isRevoked, store);
-        await sendJson(response, 200, store.criticReview(principal, await readBody(request)));
+        requireScope(principal, "memories:read");
+        const body = await readBody(request);
+        if (body && typeof body === "object" && "decision" in body)
+          throw new AuthError(403, "Review decisions require the bearer API");
+        await sendJson(response, 200, store.criticReview(principal, body));
         return;
       }
       if (method === "POST" && url.pathname === "/dashboard/api/reasoning/providers/compare") {
-        const principal = dashboardCookieAuth(request, response, requestId, jwtSecret, isRevoked, store);
-        await sendJson(response, 200, store.compareReasoningProviders(principal));
+        dashboardCookieAuth(request, response, requestId, jwtSecret, isRevoked, store);
+        await sendJson(response, 501, { detail: "Comparison is unavailable on the cookie API" });
         return;
       }
       if (url.pathname.startsWith("/dashboard/api/peers/")) {
@@ -1038,6 +1054,9 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
       }
       if (method === "GET" && url.pathname === "/v1/capabilities") {
         const capabilities=store.capabilities();
+        const allowed = inference?.catalog(principal);
+        if (allowed?.providers.length) capabilities.provider_comparison = "emberpath-v1";
+        if (allowed?.media_provider) capabilities.multimodal = "inference-v1";
         if(engineering && capabilities.preference_revisions)capabilities.engineering="v1";
         await sendJson(response,200,capabilities);return;
       }
@@ -1059,7 +1078,16 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
           await sendJson(response,200,answer);return;
         }
       }
-      if (method === 'GET' && url.pathname === '/v1/capabilities/operations') { await sendJson(response, 200, { operations: memoryOperations }); return; }
+      if (method === 'GET' && url.pathname === '/v1/capabilities/operations') {
+        const allowed = inference?.catalog(principal);
+        await sendJson(response, 200, { operations: availableOperations(!!allowed?.providers.length, !!allowed?.media_provider) });
+        return;
+      }
+      if (method === 'GET' && url.pathname === '/v1/reasoning/providers') {
+        response.setHeader("cache-control", "no-store");
+        await sendJson(response, 200, inference?.catalog(principal) ?? { providers: [], media_provider: null, max_output_tokens: 0 });
+        return;
+      }
 
       const actorCredentialId = pathId(url.pathname.replace(/\/receipt$/, ''), '/v1/actor-credentials/');
       if (actorCredentialId && method === 'POST' && !url.pathname.endsWith('/receipt')) {
@@ -1488,11 +1516,46 @@ export function createHiveMemHandler(options: HiveMemServerOptions = {}): HiveMe
         return;
       }
       if (method === "POST" && url.pathname === "/v1/memories/critic/review") {
-        await sendJson(response, 200, store.criticReview(principal, await readBody(request)));
+        requireScope(principal, "memories:read");
+        const body = await readBody(request);
+        if (body && typeof body === "object" && "decision" in body &&
+            !(principal.rawClaims.role === "admin" || (resourcePrincipals.has(request) && principal.rawClaims.session_id)))
+          throw new AuthError(403, "Review decisions require an operator identity");
+        response.setHeader("cache-control", "no-store");
+        await sendJson(response, 200, store.criticReview(principal, body));
         return;
       }
       if (method === "POST" && url.pathname === "/v1/reasoning/providers/compare") {
-        await sendJson(response, 200, store.compareReasoningProviders(principal));
+        if (!inference || !configured?.providers.length) {
+          await sendJson(response, 501, { detail: "Provider comparison is unavailable" });
+          return;
+        }
+        if (!principal.scopes.includes("inference:compare")) throw new AuthError(403, "Explicit inference:compare permission required");
+        response.setHeader("cache-control", "no-store");
+        await sendJson(response, 200, await inference.compare(principal, await readBody(request)));
+        return;
+      }
+      if (method === "POST" && url.pathname === "/v1/memories/multimodal/infer") {
+        requireScope(principal, "memories:read");
+        if (!principal.scopes.includes("inference:media")) throw new AuthError(403, "Explicit inference:media permission required");
+        if (!inference?.catalog(principal).media_provider) {
+          await sendJson(response, 501, { detail: "Media inference is unavailable" });
+          return;
+        }
+        response.setHeader("cache-control", "no-store");
+        await sendJson(response, 200, await store.inferMedia(principal, await readBody(request), inference));
+        return;
+      }
+      const mediaId = pathId(url.pathname, "/v1/memories/multimodal/");
+      if (mediaId && method === "GET") {
+        response.setHeader("cache-control", "no-store");
+        await sendJson(response, 200, store.mediaDescription(principal, mediaId));
+        return;
+      }
+      if (mediaId && method === "DELETE") {
+        requireScope(principal, "memories:read");
+        store.deleteMedia(principal, mediaId);
+        await sendNoContent(response);
         return;
       }
 

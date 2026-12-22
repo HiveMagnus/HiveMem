@@ -48,7 +48,7 @@ export const HiveAuditPageSchema = z.strictObject({
 
 /** Stored operation kinds that are audit records. */
 export const HIVEMEM_AUDIT_KINDS: ReadonlySet<string> = new Set([
-  "api.mutation", "conflict.resolve", "retention", "tombstone", "auth.renew",
+  "critic.decision", "api.mutation", "conflict.resolve", "retention", "tombstone", "auth.renew",
   "actor-credential.enroll", "actor-credential.rotate", "actor-credential.renew", "actor-credential.disable",
   "actor-credential.assign", "agent.rename",
 ]);
@@ -67,6 +67,8 @@ const NAMED_ROUTES: Readonly<Record<string, string>> = {
   "/v1/memories/compactions": "memory.compact",
   "/v1/memories/multimodal": "memory.multimodal_create",
   "/v1/memories/negotiations": "memory.negotiate",
+  "/v1/memories/multimodal/infer": "memory.media_inference",
+  "/v1/reasoning/providers/compare": "reasoning.compare",
   "/v1/memories/critic/review": "memory.critic_review",
   "/v1/memories/forgetting/review": "memory.forgetting_review",
   "/v1/lifecycle/forget-me": "lifecycle.forget_me",
@@ -129,6 +131,7 @@ function mapKind(record: Operation): Mapped {
   const memory = text(record.memory_id), workspace = text(record.workspace_id), agent = text(record.agent_id);
   switch (kind) {
     case "api.mutation": return mutationAction(String(record.method ?? "POST"), String(record.path ?? "/v1"));
+    case "critic.decision": return { action: "critic.decision", target: { type: "memory", ...(memory ? { id: memory } : {}) } };
     case "conflict.resolve": return { action: "conflict.resolve", target: { type: "memory", ...(memory ? { id: memory } : {}) } };
     case "tombstone": return { action: "memory.tombstone", target: { type: "memory", ...(memory ? { id: memory } : {}) } };
     case "retention": return { action: "lifecycle.retention_archive", target: { type: "workspace", ...(workspace ? { id: workspace } : {}) } };

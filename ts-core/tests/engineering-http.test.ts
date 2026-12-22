@@ -267,3 +267,54 @@ test("a refresh compacts expired lessons without reading their version or reopen
     ...update, expected: 3, operation: randomUUID(),
   })).status, 200);
 });
+
+test("private grants require separate scope, local access and repository binding before mutation", async (t) => {
+  const { call, grant, publish, accesses, records } = await fixture(t);
+  const local = { ...grant, classification: "private" as const };
+  publish([local]);
+  const operator = { ...owner, scopes: [...owner.scopes, "engineering:private", "engineering:review", "engineering:admin"] };
+  assert.deepEqual((await (await call(base + "/projects")).json()).projects, []);
+  assert.equal((await call(base + "/write", refresh)).status, 404);
+  assert.equal((await call(base + "/write", { ...refresh, repository: undefined }, operator)).status, 404);
+  assert.equal((await call(base + "/read", { ...preview, destination: "synthetic-codex" }, operator)).status, 404);
+  assert.equal((await call(base + "/read", preview, { ...operator, rawClaims: { workspace_ids: ["other"] } })).status, 404);
+  publish([{ ...local, destinations: ["synthetic-codex", "local"] }]);
+  assert.equal((await call(base + "/projects", undefined, operator)).status, 503);
+  publish([local, { ...grant, project: "beta", targets: ["alpha"] }]);
+  assert.equal((await call(base + "/read", { ...preview, project: "beta", target: "alpha" }, operator)).status, 404);
+  assert.equal(accesses(), 0);
+  assert.equal((await call(base + "/write", refresh, operator)).status, 200);
+  const state = { tree: digest, branch: digest, head: revision, base: revision, dirty: digest, detached: false, changed: [] };
+  const task = { objective: "codec", next: "map", completed: [], failed: [], attempted: [], unverified: [], open: [], blockers: [], approvals: [], state };
+  const checkpoint = { ...scope, id: "codec", action: "checkpoint", expected: 1, operation: randomUUID(), task };
+  assert.equal((await call(base + "/write", checkpoint, operator)).status, 200);
+  const proposal = { ...scope, id: "map", action: "propose", expected: 2, operation: randomUUID(),
+    lesson: { kind: "convention", symptom: "codec", cause: "implementation", fix: sentinel,
+      counterexample: "map", environment: "codec", applies: digest, source: { ...fact.source, kind: "correction" } } };
+  assert.equal((await call(base + "/write", proposal, operator)).status, 200);
+  const view = async (request: object) => (await call(base + "/read", { ...scope, ...request }, operator)).json();
+  const before = await view({ view: "resume", current: state });
+  assert.equal(before.classification, "private");
+  assert.deepEqual(before.lessons, []);
+  assert.equal(before.tasks[0].task.next, "map");
+  const inspect = await view({ view: "inspect", repository: undefined });
+  const approve = { ...scope, id: "map", action: "approve", expected: 3, operation: randomUUID(), version: inspect.lessons[0].version };
+  assert.equal((await call(base + "/write", approve, { ...owner, scopes: [...owner.scopes, "engineering:private"] })).status, 404);
+  assert.equal((await call(base + "/write", approve, operator)).status, 200);
+  const after = await view({ view: "resume", current: state });
+  assert.equal(after.lessons[0].lesson.fix, sentinel);
+  const stale = await view({ view: "resume", current: { ...state, dirty: repository } });
+  assert.equal(stale.outcome, "drift");
+  assert.deepEqual([stale.tasks, stale.facts, stale.lessons], [[], [], []]);
+  const erase = { ...scope, id: "map", action: "erase", expected: 4, operation: randomUUID(), version: after.lessons[0].version };
+  assert.equal((await call(base + "/write", erase, operator)).status, 200);
+  assert.deepEqual((await view({ view: "inspect" })).lessons, []);
+  assert.ok(!JSON.stringify([...records.values()]).includes('"symptom"'));
+  // Relabeling an existing enrollment must never disclose it to a synthetic caller.
+  publish([grant]);
+  const changed = await call(base + "/read", preview);
+  assert.equal(changed.status, 503);
+  assert.ok(!(await changed.text()).includes(sentinel));
+  publish([]);
+  assert.equal((await call(base + "/read", preview, operator)).status, 404);
+});

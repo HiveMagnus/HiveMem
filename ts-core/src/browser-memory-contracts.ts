@@ -167,7 +167,63 @@ export const SessionChatResultSchema = z.object({
   usage: z.object({ query_tokens: z.number(), answer_tokens: z.number(), source_tokens: z.number(), total_tokens: z.number() }),
   session_id: nullableText, workspace_id: z.string(), requested_at: z.string(), processed_at: z.string(),
 });
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const alias = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/);
+const usage = z.object({
+  prompt_tokens: z.number().int().nonnegative(), completion_tokens: z.number().int().nonnegative(),
+  total_tokens: z.number().int().nonnegative(),
+});
+export const MemoryCriticRequestSchema = z.union([
+  z.strictObject({ memory_id: z.string().min(1).max(256) }),
+  z.strictObject({ review_id: digest, decision: z.enum(["approve", "reject"]) }),
+]);
+export const MemoryCriticReviewSchema = z.object({
+  review_id: digest, memory_id: z.string(), workspace_id: z.string(), evidence_sha256: digest,
+  suggestions: z.array(z.string()), status: z.enum(["pending", "approved", "rejected"]),
+  created_at: z.string(), decided_at: z.string().optional(),
+});
+export const MemoryProvidersSchema = z.object({
+  providers: z.array(alias), media_provider: alias.nullable(), max_output_tokens: z.number().int().nonnegative(),
+});
+export const MemoryComparisonRequestSchema = z.strictObject({
+  providers: z.array(alias).min(2).max(4), prompt: z.string().trim().min(1).max(4096), consent: z.literal(true),
+});
+export const MemoryComparisonSchema = z.object({
+  results: z.array(z.union([
+    z.object({ provider: alias, status: z.literal("ok"), text: z.string(), usage: usage.nullable() }),
+    z.object({ provider: alias, status: z.literal("failed") }),
+  ])),
+});
+export const MemoryMediaReferenceSchema = z.object({
+  reference_id: z.string(), workspace_id: z.string(), media_type: z.string(), status: z.literal("recorded"), metadata: object,
+});
+export const MemoryMediaReferenceRequestSchema = z.object({
+  workspace_id: z.string().optional(), media_type: z.string().optional(), metadata: object.optional(),
+});
+export const MemoryMediaInferenceRequestSchema = z.strictObject({
+  reference_id: z.uuid(), data_base64: z.string().min(4).max(699052), consent: z.literal(true),
+});
+export const MemoryMediaInferenceSchema = z.object({
+  reference_id: z.uuid(), workspace_id: z.string(), media_type: z.enum(["image/png", "image/jpeg"]),
+  source_sha256: digest, provider: alias, text: z.string(), usage: usage.nullable(), created_at: z.string(),
+});
+export const MemoryOperationsSchema = z.object({ operations: z.array(z.object({
+  id: z.string(), state: z.enum(["implemented", "partial", "unavailable"]), routes: z.array(z.string()), effect: z.string(),
+})) });
+export const MemoryCapabilitiesSchema = z.record(z.string(), z.string());
 export const memoryBrowserSchemas = {
+  MemoryCriticRequest: MemoryCriticRequestSchema,
+  MemoryCriticReview: MemoryCriticReviewSchema,
+  MemoryProviders: MemoryProvidersSchema,
+  MemoryComparisonRequest: MemoryComparisonRequestSchema,
+  MemoryComparison: MemoryComparisonSchema,
+  MemoryMediaReference: MemoryMediaReferenceSchema,
+  MemoryMediaReferenceRequest: MemoryMediaReferenceRequestSchema,
+  MemoryMediaInferenceRequest: MemoryMediaInferenceRequestSchema,
+  MemoryMediaInference: MemoryMediaInferenceSchema,
+  MemoryOperations: MemoryOperationsSchema,
+  MemoryCapabilities: MemoryCapabilitiesSchema,
+
   MemorySource: MemorySourceSchema, MemoryWrite: MemoryWriteSchema, MemoryUpdate: MemoryUpdateSchema,
   MemoryRecord: MemoryRecordSchema, MemorySearchRequest: MemorySearchRequestSchema, MemorySearchResult: MemorySearchResultSchema,
   MemorySearchResponse: MemorySearchResponseSchema, MemoryBrowseResponse: MemoryBrowseResponseSchema,

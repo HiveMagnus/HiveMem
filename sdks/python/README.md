@@ -82,7 +82,7 @@ Configuration precedence: explicit constructor arguments, then `HIVEMEM_API_URL`
 
 ## Engineering Memory
 
-Use an enrolled synthetic project and an owner token with explicit
+Use an enrolled project and an owner token with explicit
 `engineering:read` and any required mutation scopes. The synchronous and
 asynchronous helpers require durable Engineering Memory v1 before sending
 project data. The client binds its configured workspace. Pass
@@ -118,3 +118,23 @@ item's exact `version` for transitions such as `approve`. Assign a new
 indeterminate retry. Inspect conflicts before issuing a new operation.
 Use only authorized identifiers and evidence digests. Never include raw
 code, logs, prompts or credentials.
+
+For private projects require `engineering:private` as well. Use the local
+destination only. Bind every write and resume to the registered repository.
+The synthetic Codex adapter is for fixtures only.
+
+## Scoped reads, critic review and inference
+
+Use `capabilities()` and `operations()` to inspect the installation.
+The direct data reads are `memory_options`, `memory_detail`, `agent_memories`
+and `queue_runbook`. The combined detail requires memory and queue read scopes.
+Use `critic_review` for suggestions and `decide_review` for authorized human
+review. Approval never edits the source memory.
+
+The inference methods check `inference_providers` before sending content.
+Call `compare_providers` with approved aliases, a prompt and explicit consent.
+Use `create_media_reference`, `infer_media`, `media_description` and `delete_media`
+to manage an owned image description. Use the keyword argument `consent=True` for each external
+request. No automatic retry runs on a failed inference. See the
+[server guide](../../HIVEMEM_API.md#optional-emberpath-inference) for the required
+scopes and budgets.

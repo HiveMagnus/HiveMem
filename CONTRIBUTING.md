@@ -17,7 +17,7 @@ npm run build         # build ts-core and the TypeScript SDK
 | `sdks/typescript` | `@hivemagnus/hivemem-sdk` |
 | `sdks/python` | Python REST client |
 | `hermes-plugin` | Hermes Agent memory-provider plugin |
-| `tooling/release` | Release and migration runtime vendored into `ts-core` |
+| `tooling/release` | Product migration helpers and legacy launcher client bundled into `ts-core` |
 
 ## Before opening a pull request
 

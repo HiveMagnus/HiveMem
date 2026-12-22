@@ -37,6 +37,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - run: npm --prefix tooling/release test
       - name: Exercise isolated engineering memory with Qdrant
         run: |
           npm --prefix integrations/codex ci --ignore-scripts

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The server bundles only product migration helpers and the legacy upgrade client. Existing
+  managed installations still delegate upgrade and rollback to their pinned launcher. The local
+  helpers share HiveCommon's lock, backup gate and storage marker behavior.
+
 ### Added
 
 - Deprecated dashboard responses link to the [migration map](HIVEMEM_API.md#dashboard-migration-map).

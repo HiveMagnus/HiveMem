@@ -29,7 +29,7 @@ pages. Browser clients use the public contract in `docs/openapi.json`, never bac
 | `sdks/typescript/` | `@hivemagnus/hivemem-sdk`, published to npm from `sdk-vX.Y.Z` tags (see its RELEASING.md) |
 | `sdks/python/` | Python REST client (`hivemem_sdk`), not on PyPI: released as `python-sdk-vX.Y.Z` git tags (see its RELEASING.md) |
 | `hermes-plugin/` | Python Hermes Agent memory provider, its deploy script and pytest suite |
-| `tooling/release/` | Vendored managed-upgrade and recovery engine, bundled into `ts-core` at build |
+| `tooling/release/` | Product migration helpers and legacy launcher client, bundled into `ts-core` at build |
 | `scripts/` | OpenAPI and browser-contract exporters, Hermes plugin build, deploy/backup helpers, privacy and secret scans |
 | `docker/` | Local development Qdrant compose file and the native systemd unit |
 | `docs/` | `openapi.json` (checked by CI), UI workflows (`CONSOLE_API.md`), Oathweave, decisions |

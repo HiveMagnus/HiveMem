@@ -51,7 +51,7 @@ const routes = ([
   ["POST", "/dashboard/api/webhooks/test"],
   ["GET", "/dashboard/api/webhooks/deliveries"],
 ] as const).map(([method, route]) => ({
-  method, route, pattern: new RegExp(`^${route.replace("*", "[^/]+")}$`, "u"),
+  method, route, pattern: new RegExp(`^${route.replaceAll("*", "[^/]+")}$`, "u"),
 }));
 
 function outcome(status: number): string {
